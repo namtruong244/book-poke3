@@ -45,4 +45,40 @@ export default {
     }
     return new Response(obj.body, { status: 200, headers });
   },
+
+  /**
+   * Cloudflare Cron Trigger (Free, < 1 ms CPU):
+   * Gọi GitHub Actions workflow_dispatch đúng phút :28/:58, không bao giờ bị khóa 60 ngày.
+   */
+  async scheduled(_controller, env) {
+    const token = env.GH_DISPATCH_TOKEN;
+    const repo = env.GITHUB_REPO;
+    const workflow = env.GITHUB_WORKFLOW || "render-dashboard.yml";
+    const ref = env.GITHUB_REF || "main";
+
+    if (!token || !repo) {
+      console.warn("Missing GH_DISPATCH_TOKEN or GITHUB_REPO — skipping workflow dispatch");
+      return;
+    }
+
+    const endpoint = `https://api.github.com/repos/${repo}/actions/workflows/${workflow}/dispatches`;
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "pokeframe-dashboard-worker",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ ref }),
+    });
+
+    if (res.status === 204) {
+      console.log(`Dispatched ${repo}/${workflow}@${ref}`);
+    } else {
+      const body = await res.text().catch(() => "");
+      console.error(`GitHub dispatch failed: HTTP ${res.status} ${body}`);
+    }
+  },
 };

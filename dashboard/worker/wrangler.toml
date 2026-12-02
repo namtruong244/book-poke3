@@ -4,10 +4,22 @@ compatibility_date = "2026-01-01"
 
 [vars]
 R2_OBJECT_KEY = "dashboard.png"
+GITHUB_REPO = "namtruong244/book-poke3"
+GITHUB_WORKFLOW = "render-dashboard.yml"
+GITHUB_REF = "main"
 
 [[r2_buckets]]
 binding = "BUCKET"
 bucket_name = "pokeframe-dashboard"
 
-# Đặt secret bảo vệ URL bằng lệnh:
-#   npx wrangler secret put DASH_TOKEN
+# Cron trên Cloudflare (miễn phí, không bị giới hạn 60 ngày của GitHub):
+# chạy phút :28 và :58 từ 05:28 đến 22:58 giờ VN (UTC+7), nghỉ đêm 23h-5h
+[triggers]
+crons = [
+  "28,58 0-15 * * *",
+  "28,58 22-23 * * *",
+]
+
+# Secrets cần đồng bộ (tự động qua deploy-worker.yml):
+#   DASH_TOKEN        - bảo vệ URL ảnh (?token=...)
+#   GH_DISPATCH_TOKEN - GitHub PAT (Actions: Read and write) để kích hoạt render-dashboard.yml

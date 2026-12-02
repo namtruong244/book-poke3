@@ -3,11 +3,11 @@
 Kiến trúc **miễn phí 100%** (chỉ cần tài khoản **GitHub** + **Cloudflare Free**, không cần thẻ/tài khoản AWS), kết hợp tốc độ tải siêu nhanh (~50–150 ms tại Việt Nam):
 
 ```
-GitHub Actions Cron (phút :28, :58 — 05:28–22:58 giờ VN)
-  ──► Node.js 22 + @resvg/resvg-wasm (~220 ms)
-        ├─► Open-Meteo Forecast + Air Quality (miễn phí, không API key)
-        └─► Upload dashboard.png (1448×1072, ~150 KB) ──► Cloudflare R2 (Free, $0 egress)
-                                                              ▲
+Cloudflare Worker Cron Trigger (phút :28, :58 — 05:28–22:58 giờ VN, <1 ms CPU)
+  ──► GitHub API workflow_dispatch (không bao giờ bị khóa 60 ngày)
+        ──► GitHub Actions: Open-Meteo + @resvg/resvg-wasm (~220 ms)
+              └──► Upload dashboard.png (1448×1072, ~150 KB) ──► Cloudflare R2 (Free, $0 egress)
+                                                                      ▲
 BOOX Poke 3 (Get URL) ──► Cloudflare Worker Free (<1 ms CPU, kiểm tra ?token=)
 ```
 
@@ -47,6 +47,7 @@ Vào repo GitHub → **Settings → Secrets and variables → Actions**:
 | `R2_ACCESS_KEY_ID` | **R2 → Manage R2 API Tokens → Create API Token** (quyền *Object Read & Write*) → **Access Key ID** |
 | `R2_SECRET_ACCESS_KEY` | Cùng màn hình tạo R2 API Token ở trên → **Secret Access Key** |
 | `DASH_TOKEN` *(khuyên dùng)* | Chuỗi mật khẩu tuỳ bạn đặt (vd. `my-secret-123`) để bảo vệ URL ảnh |
+| `GH_DISPATCH_TOKEN` | GitHub **Fine-grained Personal Access Token** (chỉ chọn repo này, quyền **Actions: Read and write**) để Cloudflare Worker Cron tự kích hoạt `render-dashboard.yml` mỗi 30 phút |
 
 ### B. Tab **Variables** (tuỳ chọn — có sẵn mặc định cho Hà Nội)
 
