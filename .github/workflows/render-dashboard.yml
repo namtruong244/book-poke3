@@ -2,9 +2,16 @@ name: Render Weather Dashboard to R2
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "dashboard/renderer/**"
+      - ".github/workflows/render-dashboard.yml"
   schedule:
-    # Chạy phút :28 và :58 từ 05:28 đến 22:58 giờ VN (UTC+7), nghỉ giờ yên lặng 23h-5h
-    - cron: "28,58 22-23,0-15 * * *"
+    # 07:28–22:58 giờ VN (00:28–15:58 UTC)
+    - cron: "28,58 0-15 * * *"
+    # 05:28–06:58 giờ VN (22:28–23:58 UTC)
+    - cron: "28,58 22-23 * * *"
 
 concurrency:
   group: render-dashboard
@@ -47,6 +54,10 @@ jobs:
         run: |
           if [ -z "$R2_ACCOUNT_ID" ] || [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ]; then
             echo "Thiếu CLOUDFLARE_ACCOUNT_ID, R2_ACCESS_KEY_ID hoặc R2_SECRET_ACCESS_KEY trong GitHub Secrets."
+            if [ "${{ github.event_name }}" = "push" ]; then
+              echo "Bỏ qua chạy tự động cho tới khi bạn thiết lập Secrets."
+              exit 0
+            fi
             exit 1
           fi
           npm run upload
