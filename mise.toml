@@ -1,0 +1,4 @@
+[tools]
+android-sdk = "latest"
+gradle = "8.9"
+java = "temurin-17"

@@ -1,0 +1,52 @@
+name: Deploy Cloudflare Worker (R2)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "dashboard/worker/**"
+
+concurrency:
+  group: deploy-worker
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Deploy Worker & ensure R2 bucket
+        working-directory: dashboard/worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DASH_TOKEN: ${{ secrets.DASH_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "Thiếu CLOUDFLARE_API_TOKEN hoặc CLOUDFLARE_ACCOUNT_ID trong GitHub Secrets."
+            if [ "${{ github.event_name }}" = "push" ]; then
+              echo "Bỏ qua deploy tự động cho tới khi bạn thiết lập Secrets."
+              exit 0
+            fi
+            exit 1
+          fi
+
+          npm install --no-audit --no-fund
+
+          # Tạo R2 bucket nếu chưa có (bỏ qua nếu đã tồn tại)
+          npx wrangler r2 bucket create pokeframe-dashboard || true
+
+          # Deploy Worker trước rồi mới đồng bộ secret DASH_TOKEN
+          npx wrangler deploy
+
+          if [ -n "$DASH_TOKEN" ]; then
+            printf '%s' "$DASH_TOKEN" | npx wrangler secret put DASH_TOKEN
+          fi

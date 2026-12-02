@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PokeFrame</title>
+<style>
+  :root { --fg:#111; --bg:#f6f5f1; --card:#fff; --muted:#666; --line:#ddd; --acc:#222; }
+  @media (prefers-color-scheme: dark) { :root { --fg:#eee; --bg:#151515; --card:#202020; --muted:#9a9a9a; --line:#333; --acc:#eee; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--fg); }
+  main { max-width:860px; margin:0 auto; padding:16px; }
+  h1 { font-size:22px; margin:4px 0 2px; } h2 { font-size:16px; margin:0 0 10px; }
+  .muted { color:var(--muted); font-size:13px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; margin:14px 0; }
+  button, .btn { font:inherit; padding:8px 14px; border-radius:8px; border:1px solid var(--acc); background:var(--acc); color:var(--bg); cursor:pointer; }
+  button.ghost { background:transparent; color:var(--fg); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(120px, 1fr)); gap:10px; }
+  .ph { position:relative; aspect-ratio:1072/1448; background:#ccc; border-radius:6px; overflow:hidden; border:2px solid transparent; }
+  .ph.cur { border-color:var(--acc); }
+  .ph img { width:100%; height:100%; object-fit:cover; filter:grayscale(1); cursor:pointer; }
+  .ph .x { position:absolute; top:4px; right:4px; padding:2px 8px; font-size:12px; }
+  .ph .n { position:absolute; left:0; right:0; bottom:0; font-size:11px; background:rgba(0,0,0,.55); color:#fff; padding:2px 4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  form.cfg { display:grid; grid-template-columns: 1fr 1fr; gap:10px 16px; }
+  @media (max-width:560px) { form.cfg { grid-template-columns:1fr; } }
+  label { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--muted); }
+  label.chk { flex-direction:row; align-items:center; gap:8px; color:var(--fg); font-size:15px; }
+  input, select { font:inherit; padding:7px 9px; border-radius:7px; border:1px solid var(--line); background:var(--bg); color:var(--fg); }
+  #drop { border:2px dashed var(--line); border-radius:10px; padding:22px; text-align:center; }
+  #drop.over { border-color:var(--acc); }
+  #log { font-size:13px; white-space:pre-wrap; }
+  textarea { font:inherit; padding:7px 9px; border-radius:7px; border:1px solid var(--line); background:var(--bg); color:var(--fg); min-height:70px; }
+  .full { grid-column:1 / -1; }
+  #preview { width:100%; max-width:320px; aspect-ratio:1072/1448; object-fit:contain; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  .warn { color:#b00; font-size:13px; }
+  fieldset { border:1px solid var(--line); border-radius:8px; padding:10px 12px; display:grid; grid-template-columns:1fr 1fr; gap:10px 16px; }
+  @media (max-width:560px) { fieldset { grid-template-columns:1fr; } }
+  legend { font-weight:600; padding:0 6px; }
+  #todos { list-style:none; margin:0 0 10px; padding:0; }
+  #todos li { display:flex; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid var(--line); }
+  #todos li input[type=text] { flex:1; min-width:0; }
+  #todos li.done input[type=text] { text-decoration:line-through; color:var(--muted); }
+  #todos li button { padding:4px 9px; }
+  #preview.land { aspect-ratio:1448/1072; max-width:480px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>PokeFrame</h1>
+  <div class="muted" id="status">Đang kết nối…</div>
+
+  <section>
+    <h2>Điều khiển</h2>
+    <div id="warns"></div>
+    <div class="row">
+      <button onclick="api('POST','/api/update').then(()=>setTimeout(loadPreview,6000))">⟳ Cập nhật ngay</button>
+      <button onclick="api('POST','/api/prev').then(loadStatus)">◀ Ảnh trước</button>
+      <button onclick="api('POST','/api/next').then(loadStatus)">Ảnh sau ▶</button>
+      <button class="ghost" onclick="api('POST','/api/refresh')">Làm mới màn hình</button>
+      <span class="row" style="margin-left:auto"><input id="pin" type="password" placeholder="PIN (nếu có)" size="8"></span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Việc cần làm <span class="muted">(hiện bên phải dashboard ngang)</span></h2>
+    <ul id="todos"></ul>
+    <form class="row" onsubmit="addTodo(event)">
+      <input id="newTodo" placeholder="Thêm việc…" style="flex:1" maxlength="200">
+      <button type="submit" class="ghost">Thêm</button>
+      <button type="button" onclick="saveTodos()">Lưu &amp; cập nhật khung</button>
+      <button type="button" class="ghost" onclick="todos=todos.filter(t=>!t.d);renderTodos()">Xoá việc đã xong</button>
+    </form>
+    <div class="muted" id="todomsg"></div>
+  </section>
+
+  <section>
+    <h2>Đang hiển thị</h2>
+    <img id="preview" alt="Ảnh đang hiển thị trên khung">
+    <canvas id="previewLand" hidden style="width:100%;max-width:480px;border:1px solid var(--line);border-radius:6px;background:#fff"></canvas>
+    <div class="muted">Máy chỉ thức vài phút khi bạn bấm nút nguồn hoặc chạm màn hình; trang này chỉ dùng được trong lúc đó.</div>
+  </section>
+
+  <section>
+    <h2>Tải ảnh lên (chế độ khung ảnh)</h2>
+    <div id="drop">
+      Kéo thả ảnh vào đây hoặc <label class="btn" style="display:inline-block;color:var(--bg)">chọn ảnh<input id="file" type="file" accept="image/*" multiple hidden></label>
+      <div class="muted">Ảnh được thu nhỏ trên trình duyệt (cạnh dài ≤ 2200 px, JPEG) trước khi gửi để tiết kiệm bộ nhớ máy.</div>
+    </div>
+    <div id="log"></div>
+  </section>
+
+  <section>
+    <h2>Thư viện (<span id="count">0</span>)</h2>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <section>
+    <h2>Cài đặt</h2>
+    <form class="cfg" id="cfg" onsubmit="saveCfg(event)">
+      <label>Chế độ hiển thị
+        <select name="mode"><option value="dashboard">Dashboard (thời tiết, lịch, ghi chú)</option><option value="photo">Khung ảnh</option><option value="url">Ảnh dashboard từ URL</option></select></label>
+      <label>Nguồn điện
+        <select name="powerMode"><option value="sleep">Chạy pin – ngủ giữa các lần cập nhật</option><option value="always">Cắm điện – luôn thức</option></select></label>
+      <label>Cập nhật mỗi (phút; chạy pin tối thiểu 15)<input name="intervalMin" type="number" min="1" max="10080"></label>
+      <label>Thời gian thức để cài đặt (phút)<input name="setupMinutes" type="number" min="1" max="60"></label>
+      <label class="chk full"><input name="wifiOffWhenSleep" type="checkbox">Tắt Wi-Fi khi ngủ (tiết kiệm pin nhất)</label>
+
+      <fieldset class="full"><legend>Dashboard</legend>
+        <label>Bố cục
+          <select name="layout"><option value="portrait">Dọc – thời tiết, lịch, ghi chú</option><option value="landscape">Ngang – trái thời tiết, phải việc cần làm</option></select></label>
+        <label>Đặt máy nằm ngang (bố cục ngang)
+          <select name="landscapeRotation"><option value="90">Xoay 90° (cạnh trên của máy quay sang trái)</option><option value="270">Xoay 270° (cạnh trên của máy quay sang phải)</option></select></label>
+        <label class="full">Tìm thành phố
+          <span class="row"><input id="city" placeholder="vd. Đà Nẵng" style="flex:1"><button type="button" class="ghost" onclick="geocode()">Tìm</button></span></label>
+        <label>Tên hiển thị<input name="place"></label>
+        <label>Vĩ độ / Kinh độ<span class="row"><input name="lat" type="number" step="any" style="width:48%"><input name="lon" type="number" step="any" style="width:48%"></span></label>
+        <label class="full">URL lịch iCal (.ics), mỗi dòng một lịch
+          <textarea name="icsUrls" placeholder="https://calendar.google.com/calendar/ical/.../basic.ics"></textarea>
+          <span class="muted">Google Calendar: Cài đặt lịch → "Địa chỉ bí mật ở định dạng iCal".</span></label>
+        <label>Số ngày lịch hiển thị<input name="calendarDays" type="number" min="1" max="31"></label>
+        <label class="full">Ghi chú (hiện ở cuối dashboard)<textarea name="notes"></textarea></label>
+      </fieldset>
+
+      <label class="full">URL ảnh (chế độ "Ảnh dashboard từ URL": PNG/JPEG do máy khác vẽ sẵn)<input name="imageUrl" type="url" placeholder="http://homeassistant.local:8123/local/dash.png"></label>
+      <label>Kiểu khớp ảnh
+        <select name="fitMode"><option value="fill">Phủ kín (cắt mép)</option><option value="fit">Vừa khung (viền trắng)</option></select></label>
+      <label>Giờ yên lặng bắt đầu (-1 = tắt)<input name="quietStart" type="number" min="-1" max="23"></label>
+      <label>Giờ yên lặng kết thúc<input name="quietEnd" type="number" min="-1" max="23"></label>
+      <label>Tương phản (0.5–2.5)<input name="contrast" type="number" step="0.05" min="0.5" max="2.5"></label>
+      <label>Gamma (0.3–3, &lt;1 = sáng vùng tối)<input name="gamma" type="number" step="0.05" min="0.3" max="3"></label>
+      <label>Số mức xám<input name="levels" type="number" min="2" max="256"></label>
+      <label>Kiểu làm mới e-ink
+        <select name="refreshMode">
+          <option value="auto">Tự động (Onyx SDK nếu có, không thì nháy)</option>
+          <option value="onyx">Onyx GC</option><option value="flash">Nháy đen–trắng</option><option value="none">Không</option>
+        </select></label>
+      <label class="chk"><input name="shuffle" type="checkbox">Trộn ngẫu nhiên</label>
+      <label class="chk"><input name="dither" type="checkbox">Dithering (mịn hơn)</label>
+      <label class="chk"><input name="rotateLandscape" type="checkbox">Xoay ảnh ngang cho to</label>
+      <label class="chk"><input name="frontlightOff" type="checkbox">Tắt đèn nền</label>
+      <label>Cổng web<input name="port" type="number" min="1024" max="65535"></label>
+      <label>Đổi PIN (để trống = giữ nguyên, "-" = bỏ PIN)<input name="newPin" type="text" autocomplete="off"></label>
+      <div class="row"><button type="submit">Lưu cài đặt</button><span class="muted" id="cfgmsg"></span></div>
+    </form>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const pinEl = $('#pin');
+try { pinEl.value = localStorage.getItem('pf_pin') || ''; } catch (e) {}
+pinEl.addEventListener('change', () => { try { localStorage.setItem('pf_pin', pinEl.value); } catch (e) {} refreshAll(); });
+
+async function api(method, url, body, type) {
+  const h = {}; if (pinEl.value) h['X-Pin'] = pinEl.value;
+  if (type) h['Content-Type'] = type;
+  const r = await fetch(url, { method, headers: h, body });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+let current = '';
+async function loadStatus() {
+  try {
+    const s = await api('GET', '/api/status');
+    current = s.current || '';
+    const bat = s.battery >= 0 ? `${s.battery}%${s.charging ? ' (sạc)' : ''}` : '?';
+    const t = v => v ? new Date(v.replace(/\[.*\]$/, '')).toLocaleString('vi-VN', {hour:'2-digit', minute:'2-digit', day:'2-digit', month:'2-digit'}) : '—';
+    $('#status').textContent = `Chế độ ${s.mode || '?'} · Pin ${bat} · Cập nhật ${t(s.lastUpdate)} · Lần tới ${t(s.nextWake)} · ${s.count ?? 0} ảnh · Onyx SDK: ${s.onyxSdk ? 'có' : 'không'}`;
+    const w = [];
+    if (s.powerMode === 'sleep' && s.adminGranted === false) w.push('Chưa cấp quyền tắt màn hình: nhấn giữ màn hình → "Cấp quyền tắt màn hình".');
+    if (s.overlayGranted === false) w.push('Chưa cho phép tự khởi động: nhấn giữ → "Cho phép tự khởi động".');
+    if (s.lastError) w.push('Lỗi gần nhất: ' + s.lastError);
+    $('#warns').innerHTML = ''; for (const x of w) { const d = document.createElement('div'); d.className = 'warn'; d.textContent = x; $('#warns').appendChild(d); }
+    document.querySelectorAll('.ph').forEach(el => el.classList.toggle('cur', el.dataset.name === current));
+  } catch (e) { $('#status').textContent = 'Lỗi: ' + e.message; }
+}
+async function loadPhotos() {
+  try {
+    const { photos } = await api('GET', '/api/photos');
+    $('#count').textContent = photos.length;
+    const pq = pinEl.value ? '?pin=' + encodeURIComponent(pinEl.value) : '';
+    $('#grid').innerHTML = '';
+    for (const p of photos) {
+      const d = document.createElement('div');
+      d.className = 'ph' + (p.name === current ? ' cur' : '');
+      d.dataset.name = p.name;
+      const u = '/api/photos/' + encodeURIComponent(p.name);
+      d.innerHTML = `<img loading="lazy" alt=""><button class="x ghost">✕</button><div class="n"></div>`;
+      d.querySelector('img').src = u + pq;
+      d.querySelector('.n').textContent = p.name;
+      d.querySelector('img').onclick = async () => { await api('POST', '/api/show/' + encodeURIComponent(p.name)); setTimeout(loadStatus, 1500); };
+      d.querySelector('.x').onclick = async () => { if (confirm('Xoá ' + p.name + '?')) { await api('DELETE', u); loadPhotos(); loadStatus(); } };
+      $('#grid').appendChild(d);
+    }
+  } catch (e) { $('#grid').textContent = 'Lỗi: ' + e.message; }
+}
+async function loadCfg() {
+  try {
+    const c = await api('GET', '/api/config');
+    cfg = c; todos = (c.todos || []).map(t => ({ t: t.t, d: !!t.d })); renderTodos(); loadPreview();
+    const f = $('#cfg');
+    for (const [k, v] of Object.entries(c)) {
+      const el = f.elements[k]; if (!el || k === 'todos') continue;
+      if (el.type === 'checkbox') el.checked = !!v; else el.value = v;
+    }
+  } catch (e) { $('#cfgmsg').textContent = e.message; }
+}
+async function saveCfg(ev) {
+  ev.preventDefault();
+  const f = ev.target, o = {};
+  for (const el of f.elements) {
+    if (!el.name || el.name === 'newPin') continue;
+    if (el.type === 'checkbox') o[el.name] = el.checked;
+    else if (el.type === 'number') { if (el.value === '') continue; o[el.name] = Number(el.value); }
+    else o[el.name] = el.name === 'landscapeRotation' ? Number(el.value) : el.value;
+  }
+  const np = f.elements.newPin.value.trim();
+  if (np === '-') o.pin = ''; else if (np) o.pin = np;
+  try {
+    await api('POST', '/api/config', JSON.stringify(o), 'application/json; charset=utf-8');
+    if ('pin' in o) { pinEl.value = o.pin; try { localStorage.setItem('pf_pin', o.pin); } catch (e) {} }
+    f.elements.newPin.value = '';
+    $('#cfgmsg').textContent = 'Đã lưu ✓ – đang cập nhật màn hình…';
+    setTimeout(() => { loadCfg(); loadStatus(); }, 8000);
+    if (o.port && o.port !== Number(location.port || 80)) $('#cfgmsg').textContent += ` – mở lại ở cổng ${o.port}`;
+  } catch (e) { $('#cfgmsg').textContent = 'Lỗi: ' + e.message; }
+}
+
+// thu nhỏ ảnh trên trình duyệt; createImageBitmap tự xoay theo EXIF
+async function shrink(file) {
+  const MAX = 2200;
+  try {
+    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const s = Math.min(1, MAX / Math.max(bmp.width, bmp.height));
+    if (s === 1 && /jpe?g$/i.test(file.name)) return { blob: file, name: file.name };
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92));
+    return { blob, name: file.name.replace(/\.[^.]+$/, '') + '.jpg' };
+  } catch (e) { return { blob: file, name: file.name }; }
+}
+async function upload(files) {
+  const log = $('#log');
+  for (const f of files) {
+    log.textContent = `Đang gửi ${f.name}…`;
+    try {
+      const { blob, name } = await shrink(f);
+      await api('PUT', '/api/photos/' + encodeURIComponent(name), blob, 'application/octet-stream');
+      log.textContent = `Đã tải ${name} ✓`;
+    } catch (e) { log.textContent = `Lỗi ${f.name}: ${e.message}`; }
+  }
+  loadPhotos(); loadStatus();
+}
+$('#file').onchange = e => upload([...e.target.files]);
+const drop = $('#drop');
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); upload([...e.dataTransfer.files]); };
+
+let cfg = {}, todos = [];
+// Bố cục ngang: ảnh trên panel đã bị xoay -> xoay ngược lại để xem đúng chiều
+function loadPreview() {
+  const pq = pinEl.value ? '&pin=' + encodeURIComponent(pinEl.value) : '';
+  const src = '/api/preview.png?t=' + Date.now() + pq;
+  const land = cfg.mode === 'dashboard' && cfg.layout === 'landscape';
+  $('#preview').hidden = land; $('#previewLand').hidden = !land;
+  if (!land) { $('#preview').src = src; return; }
+  const img = new Image();
+  img.onload = () => {
+    const c = $('#previewLand'); c.width = img.height; c.height = img.width;
+    const g = c.getContext('2d');
+    g.translate(c.width / 2, c.height / 2);
+    g.rotate(-(cfg.landscapeRotation || 90) * Math.PI / 180);
+    g.drawImage(img, -img.width / 2, -img.height / 2);
+  };
+  img.src = src;
+}
+function renderTodos() {
+  const ul = $('#todos'); ul.innerHTML = '';
+  if (!todos.length) { const li = document.createElement('li'); li.className = 'muted'; li.textContent = 'Chưa có việc nào.'; ul.appendChild(li); }
+  todos.forEach((t, i) => {
+    const li = document.createElement('li'); if (t.d) li.className = 'done';
+    li.innerHTML = '<input type="checkbox"><input type="text" maxlength="200"><button type="button" class="ghost" title="Lên">↑</button><button type="button" class="ghost" title="Xoá">✕</button>';
+    const [cb, tx, up, del] = li.querySelectorAll('input,button');
+    cb.checked = t.d; cb.onchange = () => { t.d = cb.checked; li.className = t.d ? 'done' : ''; };
+    tx.value = t.t; tx.oninput = () => { t.t = tx.value; };
+    up.onclick = () => { if (i > 0) { [todos[i - 1], todos[i]] = [todos[i], todos[i - 1]]; renderTodos(); } };
+    del.onclick = () => { todos.splice(i, 1); renderTodos(); };
+    ul.appendChild(li);
+  });
+}
+function addTodo(ev) {
+  ev.preventDefault();
+  const v = $('#newTodo').value.trim(); if (!v) return;
+  todos.push({ t: v, d: false }); $('#newTodo').value = ''; renderTodos();
+}
+async function saveTodos() {
+  try {
+    const clean = todos.map(t => ({ t: t.t.trim(), d: t.d })).filter(t => t.t);
+    const c = await api('POST', '/api/config', JSON.stringify({ todos: clean }), 'application/json; charset=utf-8');
+    cfg = c; $('#todomsg').textContent = 'Đã lưu ✓ – đang cập nhật màn hình…';
+    setTimeout(() => { loadPreview(); loadStatus(); }, 8000);
+  } catch (e) { $('#todomsg').textContent = 'Lỗi: ' + e.message; }
+}
+// Tìm toạ độ theo tên (Open-Meteo geocoding, chạy trên trình duyệt của bạn)
+async function geocode() {
+  const q = $('#city').value.trim(); if (!q) return;
+  try {
+    const r = await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=vi&name=' + encodeURIComponent(q));
+    const j = await r.json(); const g = j.results && j.results[0];
+    if (!g) { alert('Không tìm thấy'); return; }
+    const f = $('#cfg').elements;
+    f.place.value = g.name; f.lat.value = g.latitude.toFixed(4); f.lon.value = g.longitude.toFixed(4);
+  } catch (e) { alert('Lỗi tìm kiếm: ' + e.message); }
+}
+function refreshAll() { loadStatus().then(loadPhotos); loadCfg(); }
+refreshAll();
+setInterval(loadStatus, 30000);
+</script>
+</body>
+</html>

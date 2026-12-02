@@ -1,0 +1,23 @@
+# OS & editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Firmware / boot images (large binary dumps)
+*.img
+*.upx
+*.zip
+*.apk
+
+# Node / Cloudflare / AWS SAM
+node_modules/
+.wrangler/
+.aws-sam/
+.env
+.env.*
+dashboard/renderer/preview.svg

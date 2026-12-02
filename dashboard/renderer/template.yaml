@@ -1,0 +1,88 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: PokeFrame E-Ink Weather Dashboard Renderer (AWS Lambda + EventBridge -> Cloudflare R2)
+
+Parameters:
+  DashPlace:
+    Type: String
+    Default: "Hà Nội, Việt Nam"
+  DashLat:
+    Type: String
+    Default: "21.0285"
+  DashLon:
+    Type: String
+    Default: "105.8542"
+  DashTimezone:
+    Type: String
+    Default: "Asia/Ho_Chi_Minh"
+  DashUnits:
+    Type: String
+    Default: "metric"
+    AllowedValues: ["metric", "imperial"]
+  DashLocale:
+    Type: String
+    Default: "en"
+    AllowedValues: ["en", "vi"]
+  Dash24h:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+  DashRotate:
+    Type: String
+    Default: "0"
+    AllowedValues: ["0", "90", "270"]
+    Description: "0 = 1448x1072 landscape (enable rotateLandscape in PokeFrame); 90 or 270 = pre-rotated 1072x1448"
+  R2AccountId:
+    Type: String
+  R2Bucket:
+    Type: String
+    Default: "pokeframe-dashboard"
+  R2ObjectKey:
+    Type: String
+    Default: "dashboard.png"
+  R2AccessKeyId:
+    Type: String
+    NoEcho: true
+  R2SecretAccessKey:
+    Type: String
+    NoEcho: true
+
+Resources:
+  WeatherRendererFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: pokeframe-weather-renderer
+      Runtime: nodejs22.x
+      Architectures:
+        - arm64
+      CodeUri: .
+      Handler: src/lambda.handler
+      MemorySize: 512
+      Timeout: 30
+      Environment:
+        Variables:
+          DASH_PLACE: !Ref DashPlace
+          DASH_LAT: !Ref DashLat
+          DASH_LON: !Ref DashLon
+          DASH_TIMEZONE: !Ref DashTimezone
+          DASH_UNITS: !Ref DashUnits
+          DASH_LOCALE: !Ref DashLocale
+          DASH_24H: !Ref Dash24h
+          DASH_ROTATE: !Ref DashRotate
+          R2_ACCOUNT_ID: !Ref R2AccountId
+          R2_BUCKET: !Ref R2Bucket
+          R2_OBJECT_KEY: !Ref R2ObjectKey
+          R2_ACCESS_KEY_ID: !Ref R2AccessKeyId
+          R2_SECRET_ACCESS_KEY: !Ref R2SecretAccessKey
+      Events:
+        # Chạy vào phút :28 và :58 từ 05:28 đến 22:58 giờ VN (UTC+7),
+        # tức 2 phút trước khi PokeFrame thức ở mốc :00 / :30 (bỏ qua giờ yên lặng 23h-5h).
+        Every30Min:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: "cron(28,58 22-23,0-15 * * ? *)"
+            Description: "Render PokeFrame weather PNG to Cloudflare R2 every 30 min (active hours ICT)"
+
+Outputs:
+  FunctionName:
+    Value: !Ref WeatherRendererFunction

@@ -1,0 +1,52 @@
+name: Render Weather Dashboard to R2
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Chạy phút :28 và :58 từ 05:28 đến 22:58 giờ VN (UTC+7), nghỉ giờ yên lặng 23h-5h
+    - cron: "28,58 22-23,0-15 * * *"
+
+concurrency:
+  group: render-dashboard
+  cancel-in-progress: true
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: dashboard/renderer/package-lock.json
+
+      - name: Install dependencies
+        working-directory: dashboard/renderer
+        run: npm ci --no-audit --no-fund
+
+      - name: Render PNG & upload to Cloudflare R2
+        working-directory: dashboard/renderer
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ vars.R2_BUCKET || 'pokeframe-dashboard' }}
+          R2_OBJECT_KEY: ${{ vars.R2_OBJECT_KEY || 'dashboard.png' }}
+          DASH_PLACE: ${{ vars.DASH_PLACE || 'Hà Nội, Việt Nam' }}
+          DASH_LAT: ${{ vars.DASH_LAT || '21.0285' }}
+          DASH_LON: ${{ vars.DASH_LON || '105.8542' }}
+          DASH_TIMEZONE: ${{ vars.DASH_TIMEZONE || 'Asia/Ho_Chi_Minh' }}
+          DASH_UNITS: ${{ vars.DASH_UNITS || 'metric' }}
+          DASH_LOCALE: ${{ vars.DASH_LOCALE || 'en' }}
+          DASH_24H: ${{ vars.DASH_24H || 'false' }}
+          DASH_ROTATE: ${{ vars.DASH_ROTATE || '0' }}
+        run: |
+          if [ -z "$R2_ACCOUNT_ID" ] || [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ]; then
+            echo "Thiếu CLOUDFLARE_ACCOUNT_ID, R2_ACCESS_KEY_ID hoặc R2_SECRET_ACCESS_KEY trong GitHub Secrets."
+            exit 1
+          fi
+          npm run upload

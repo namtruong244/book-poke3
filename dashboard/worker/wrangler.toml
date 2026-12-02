@@ -1,0 +1,13 @@
+name = "pokeframe-dashboard"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+R2_OBJECT_KEY = "dashboard.png"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "pokeframe-dashboard"
+
+# Đặt secret bảo vệ URL bằng lệnh:
+#   npx wrangler secret put DASH_TOKEN

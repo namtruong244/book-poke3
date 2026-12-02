@@ -1,0 +1,5 @@
+node_modules/
+.aws-sam/
+.wrangler/
+.env
+preview.svg
