@@ -40,6 +40,21 @@ Parameters:
   R2ObjectKey:
     Type: String
     Default: "dashboard.png"
+  R2ConfigKey:
+    Type: String
+    Default: "config.json"
+  R2WeatherCacheKey:
+    Type: String
+    Default: "weather-cache.json"
+  WeatherProvider:
+    Type: String
+    Default: "auto"
+    AllowedValues: ["auto", "open-meteo", "met-no"]
+  RenderToken:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: "Bearer token to authenticate on-demand POST requests to Function URL"
   R2AccessKeyId:
     Type: String
     NoEcho: true
@@ -58,9 +73,12 @@ Resources:
       CodeUri: .
       Handler: src/lambda.handler
       MemorySize: 512
-      Timeout: 30
+      Timeout: 60
+      FunctionUrlConfig:
+        AuthType: NONE
       Environment:
         Variables:
+          NODE_OPTIONS: "--dns-result-order=ipv4first"
           DASH_PLACE: !Ref DashPlace
           DASH_LAT: !Ref DashLat
           DASH_LON: !Ref DashLon
@@ -72,6 +90,10 @@ Resources:
           R2_ACCOUNT_ID: !Ref R2AccountId
           R2_BUCKET: !Ref R2Bucket
           R2_OBJECT_KEY: !Ref R2ObjectKey
+          R2_CONFIG_KEY: !Ref R2ConfigKey
+          R2_WEATHER_CACHE_KEY: !Ref R2WeatherCacheKey
+          WEATHER_PROVIDER: !Ref WeatherProvider
+          RENDER_TOKEN: !Ref RenderToken
           R2_ACCESS_KEY_ID: !Ref R2AccessKeyId
           R2_SECRET_ACCESS_KEY: !Ref R2SecretAccessKey
       Events:
@@ -86,3 +108,7 @@ Resources:
 Outputs:
   FunctionName:
     Value: !Ref WeatherRendererFunction
+  FunctionArn:
+    Value: !GetAtt WeatherRendererFunction.Arn
+  RenderFunctionUrl:
+    Value: !GetAtt WeatherRendererFunctionUrl.FunctionUrl

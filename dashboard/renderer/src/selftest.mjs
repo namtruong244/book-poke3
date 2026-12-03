@@ -5,6 +5,7 @@ import { buildDashboardSvg } from "./svg.mjs";
 import { renderSvgToPng } from "./render.mjs";
 import { isCacheUsable } from "./weather-source.mjs";
 import { metSymbolToWmo, parseMetNoResponse } from "./weather.mjs";
+import { handler as lambdaHandler } from "./lambda.mjs";
 
 function assertValidSvg(svg, label) {
   assert.ok(typeof svg === "string" && svg.startsWith("<svg"), `${label}: must start with <svg`);
@@ -216,10 +217,42 @@ for (const [name, partial] of cases) {
   );
 }
 
+// 2d. Lambda HTTP Function URL auth tests
+{
+  const prevToken = process.env.RENDER_TOKEN;
+  try {
+    const getRes = await lambdaHandler({ requestContext: { http: { method: "GET" } } });
+    assert.equal(getRes.statusCode, 405);
+
+    process.env.RENDER_TOKEN = "";
+    const noCfgRes = await lambdaHandler({ requestContext: { http: { method: "POST" } }, headers: {} });
+    assert.equal(noCfgRes.statusCode, 503);
+
+    process.env.RENDER_TOKEN = "test-secret";
+    const missingAuthRes = await lambdaHandler({
+      requestContext: { http: { method: "POST" } },
+      headers: {},
+    });
+    assert.equal(missingAuthRes.statusCode, 401);
+
+    const badAuthRes = await lambdaHandler({
+      requestContext: { http: { method: "POST" } },
+      headers: { Authorization: "Bearer wrong-secret" },
+    });
+    assert.equal(badAuthRes.statusCode, 401);
+  } finally {
+    if (prevToken === undefined) {
+      delete process.env.RENDER_TOKEN;
+    } else {
+      process.env.RENDER_TOKEN = prevToken;
+    }
+  }
+}
+
 // 3. Render PNG with resvg-wasm
 {
   const defaultSvg = buildDashboardSvg(SAMPLE_DATA, DEFAULT_CONFIG);
   const png = await renderSvgToPng(defaultSvg);
   assert.ok(Buffer.isBuffer(png) && png.length > 10000, `PNG size too small: ${png?.length}`);
-  console.log(`selftest passed (${cases.length} SVG variants + mergeConfig + isCacheUsable + metNo + PNG ${png.length} bytes)`);
+  console.log(`selftest passed (${cases.length} SVG variants + mergeConfig + isCacheUsable + metNo + lambdaAuth + PNG ${png.length} bytes)`);
 }

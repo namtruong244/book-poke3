@@ -33,6 +33,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           DASH_TOKEN: ${{ secrets.DASH_TOKEN }}
           ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+          LAMBDA_RENDER_URL: ${{ secrets.LAMBDA_RENDER_URL }}
+          LAMBDA_RENDER_TOKEN: ${{ secrets.LAMBDA_RENDER_TOKEN }}
           GH_DISPATCH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
@@ -58,6 +60,14 @@ jobs:
 
           if [ -n "$ADMIN_TOKEN" ]; then
             printf '%s' "$ADMIN_TOKEN" | npx wrangler secret put ADMIN_TOKEN
+          fi
+
+          if [ -n "$LAMBDA_RENDER_URL" ]; then
+            printf '%s' "$LAMBDA_RENDER_URL" | npx wrangler secret put LAMBDA_RENDER_URL
+          fi
+
+          if [ -n "$LAMBDA_RENDER_TOKEN" ]; then
+            printf '%s' "$LAMBDA_RENDER_TOKEN" | npx wrangler secret put LAMBDA_RENDER_TOKEN
           fi
 
           if [ -n "$GH_DISPATCH_TOKEN" ]; then

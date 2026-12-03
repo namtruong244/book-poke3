@@ -22,15 +22,17 @@ GITHUB_REF = "main"
 binding = "BUCKET"
 bucket_name = "pokeframe-dashboard"
 
-# Cron trên Cloudflare (miễn phí, không bị giới hạn 60 ngày của GitHub):
-# chạy phút :28 và :58 từ 05:28 đến 22:58 giờ VN (UTC+7), nghỉ đêm 23h-5h
-[triggers]
-crons = [
-  "28,58 0-15 * * *",
-  "28,58 22-23 * * *",
-]
+# Trên nhánh AWS Lambda, EventBridge Scheduler trong template.yaml đã chạy định kỳ phút :28/:58.
+# Tạm tắt Cron Trigger trên Cloudflare Worker để tránh render trùng 2 lần:
+# [triggers]
+# crons = [
+#   "28,58 0-15 * * *",
+#   "28,58 22-23 * * *",
+# ]
 
 # Secrets cần đồng bộ (tự động qua deploy-worker.yml):
-#   DASH_TOKEN        - bảo vệ URL ảnh (?token=...)
-#   ADMIN_TOKEN       - mật khẩu trang /admin
-#   GH_DISPATCH_TOKEN - GitHub PAT (Actions: Read and write) để kích hoạt render-dashboard.yml
+#   DASH_TOKEN          - bảo vệ URL ảnh (?token=...)
+#   ADMIN_TOKEN         - mật khẩu trang /admin
+#   LAMBDA_RENDER_URL   - Function URL của AWS Lambda (RenderFunctionUrl)
+#   LAMBDA_RENDER_TOKEN - Bearer token khớp với RENDER_TOKEN trên Lambda
+#   GH_DISPATCH_TOKEN   - (tuỳ chọn dự phòng) GitHub PAT để gọi render-dashboard.yml
