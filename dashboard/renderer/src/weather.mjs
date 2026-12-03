@@ -14,6 +14,34 @@ export function aqiSummary(usAqi) {
   return { value: String(v), label: "Very Poor", ratio: Math.min(0.98, 0.85 + ((v - 200) / 100) * 0.13) };
 }
 
+async function fetchWithRetry(url, opts = {}, { attempts = 4, timeoutMs = 20000 } = {}) {
+  let lastErr;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const res = await fetch(url, {
+        ...opts,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (res.status !== 429 && res.status < 500) {
+        return res;
+      }
+      if (i === attempts - 1) {
+        return res;
+      }
+      console.warn(`Open-Meteo retry ${i + 1}/${attempts - 1}: HTTP ${res.status}`);
+    } catch (err) {
+      lastErr = err;
+      if (i === attempts - 1) {
+        throw lastErr;
+      }
+      const reason = err?.cause?.code || err?.code || err?.message || String(err);
+      console.warn(`Open-Meteo retry ${i + 1}/${attempts - 1}: ${reason}`);
+    }
+    await new Promise((r) => setTimeout(r, 2000 * 2 ** i));
+  }
+  throw lastErr;
+}
+
 export async function fetchWeatherData({ lat, lon, timezone = "Asia/Ho_Chi_Minh", units = "metric" }) {
   const isImperial = units === "imperial";
   const tempUnit = isImperial ? "fahrenheit" : "celsius";
@@ -41,8 +69,8 @@ export async function fetchWeatherData({ lat, lon, timezone = "Asia/Ho_Chi_Minh"
       : {};
 
   const [fRes, aRes] = await Promise.all([
-    fetch(forecastUrl, fetchOpts),
-    fetch(aqiUrl, fetchOpts).catch(() => null),
+    fetchWithRetry(forecastUrl, fetchOpts),
+    fetchWithRetry(aqiUrl, fetchOpts, { attempts: 2, timeoutMs: 15000 }).catch(() => null),
   ]);
 
   if (!fRes.ok) {

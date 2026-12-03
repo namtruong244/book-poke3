@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PokeFrame — Chỉnh sửa giao diện Dashboard</title>
+    <link rel="stylesheet" href="/admin/admin.css" />
+  </head>
+  <body>
+    <div id="login-view" class="login-wrap">
+      <div class="login-card">
+        <h1>PokeFrame Dashboard</h1>
+        <p class="subtitle">Nhập mật khẩu quản trị (<code>ADMIN_TOKEN</code>) để chỉnh sửa giao diện.</p>
+        <form id="login-form">
+          <label for="token-input">Mật khẩu</label>
+          <input id="token-input" type="password" autocomplete="current-password" placeholder="Nhập ADMIN_TOKEN..." required />
+          <button type="submit" class="btn btn-primary full-width">Đăng nhập</button>
+        </form>
+        <p id="login-error" class="error-msg" hidden></p>
+      </div>
+    </div>
+
+    <div id="app-view" class="app-shell" hidden>
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1>PokeFrame Editor</h1>
+          <span id="dirty-badge" class="badge badge-warn" hidden>Chưa lưu thay đổi</span>
+          <span id="save-status" class="status-text"></span>
+        </div>
+        <div class="topbar-actions">
+          <button id="btn-discard" type="button" class="btn">Huỷ thay đổi</button>
+          <button id="btn-reset" type="button" class="btn">Khôi phục mặc định</button>
+          <button id="btn-save" type="button" class="btn btn-secondary">Lưu</button>
+          <button id="btn-save-render" type="button" class="btn btn-primary">Lưu &amp; vẽ lại ngay</button>
+          <button id="btn-logout" type="button" class="btn btn-ghost">Đăng xuất</button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section class="editor-col">
+          <!-- 1. Địa điểm -->
+          <details class="panel" open>
+            <summary>1. Địa điểm</summary>
+            <div class="panel-body">
+              <div class="field">
+                <label for="city-search">Tìm thành phố (Open-Meteo)</label>
+                <div class="row-inline">
+                  <input id="city-search" type="text" placeholder="Ví dụ: Hà Nội, Đà Nẵng, Tokyo..." />
+                  <button id="btn-city-search" type="button" class="btn">Tìm</button>
+                </div>
+                <ul id="city-results" class="search-results" hidden></ul>
+              </div>
+              <div class="grid-2">
+                <div class="field">
+                  <label for="f-place">Tên địa điểm</label>
+                  <input id="f-place" type="text" maxlength="80" />
+                </div>
+                <div class="field">
+                  <label for="f-timezone">Múi giờ (IANA)</label>
+                  <input id="f-timezone" type="text" maxlength="80" />
+                </div>
+                <div class="field">
+                  <label for="f-lat">Vĩ độ (lat)</label>
+                  <input id="f-lat" type="number" step="0.0001" min="-90" max="90" />
+                </div>
+                <div class="field">
+                  <label for="f-lon">Kinh độ (lon)</label>
+                  <input id="f-lon" type="number" step="0.0001" min="-180" max="180" />
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <!-- 2. Hiển thị -->
+          <details class="panel" open>
+            <summary>2. Hiển thị</summary>
+            <div class="panel-body grid-2">
+              <div class="field">
+                <label for="f-locale">Ngôn ngữ</label>
+                <select id="f-locale">
+                  <option value="en">English (en)</option>
+                  <option value="vi">Tiếng Việt (vi)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="f-units">Đơn vị</label>
+                <select id="f-units">
+                  <option value="metric">Hệ mét (°C, km/h, km)</option>
+                  <option value="imperial">Hệ Anh (°F, mph, mi)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="f-use24h">Định dạng giờ</label>
+                <select id="f-use24h">
+                  <option value="false">12 giờ (AM/PM)</option>
+                  <option value="true">24 giờ</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="f-rotate">Xoay khung ảnh</label>
+                <select id="f-rotate">
+                  <option value="0">0° — Ngang (1448×1072)</option>
+                  <option value="90">90° — Dọc (1072×1448)</option>
+                  <option value="270">270° — Dọc (1072×1448)</option>
+                </select>
+              </div>
+              <div class="field checkbox-field span-2">
+                <label>
+                  <input id="f-showUpdatedTime" type="checkbox" />
+                  Hiện giờ cập nhật ở góc trên phải
+                </label>
+              </div>
+            </div>
+          </details>
+
+          <!-- 3. Bố cục -->
+          <details class="panel" open>
+            <summary>3. Bố cục &amp; các khối</summary>
+            <div class="panel-body">
+              <p class="hint">Bật/tắt và sắp xếp thứ tự các khối từ trên xuống dưới.</p>
+              <div id="sections-list" class="order-list"></div>
+
+              <hr class="sep" />
+              <h3>Tuỳ chọn từng khối</h3>
+              <div class="grid-2">
+                <label class="checkbox-field"><input id="f-hero-showIcon" type="checkbox" /> Hiện icon thời tiết lớn</label>
+                <label class="checkbox-field"><input id="f-hero-showFeelsLike" type="checkbox" /> Hiện "Cảm giác như"</label>
+                <label class="checkbox-field"><input id="f-hero-showMetrics" type="checkbox" /> Hiện bảng 8 ô thông số</label>
+                <label class="checkbox-field"><input id="f-chart-showRain" type="checkbox" /> Hiện xác suất mưa trên biểu đồ</label>
+                <div class="field">
+                  <label for="f-chart-hours">Số giờ biểu đồ</label>
+                  <select id="f-chart-hours">
+                    <option value="24">24 giờ</option>
+                    <option value="12">12 giờ</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="f-forecast-days">Số ngày dự báo (1–7)</label>
+                  <input id="f-forecast-days" type="number" min="1" max="7" step="1" />
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <!-- 4. Ô thông số & Nhãn chữ -->
+          <details class="panel">
+            <summary>4. Ô thông số &amp; Nhãn chữ</summary>
+            <div class="panel-body">
+              <div class="field">
+                <label for="f-label-feelsLike">Nhãn "Cảm giác như" (để trống = theo ngôn ngữ)</label>
+                <input id="f-label-feelsLike" type="text" maxlength="80" />
+              </div>
+              <p class="hint">Bật/tắt, sắp xếp thứ tự và đổi tên nhãn cho từng ô thông số:</p>
+              <div id="metrics-list" class="order-list"></div>
+            </div>
+          </details>
+
+          <!-- 5. Cỡ chữ -->
+          <details class="panel">
+            <summary>5. Cỡ chữ (px)</summary>
+            <div class="panel-body grid-3" id="fonts-grid"></div>
+          </details>
+
+          <!-- 6. Màu sắc -->
+          <details class="panel">
+            <summary>6. Màu sắc (E-ink 16 mức xám)</summary>
+            <div class="panel-body">
+              <div class="row-between">
+                <p class="hint">Chọn màu sắc cho từng thành phần trên ảnh.</p>
+                <button id="btn-grayscale" type="button" class="btn">Chuyển sang thang xám</button>
+              </div>
+              <div class="grid-2" id="theme-grid"></div>
+            </div>
+          </details>
+        </section>
+
+        <aside class="preview-col">
+          <div class="preview-sticky">
+            <div class="card">
+              <div class="card-head">
+                <h2>Xem trước trực tiếp</h2>
+                <span id="weather-source-note" class="badge badge-info" hidden>Đang dùng dữ liệu mẫu</span>
+              </div>
+              <div id="svg-preview" class="preview-frame"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h2>Ảnh hiện tại trên khung (R2)</h2>
+                <button id="btn-refresh-status" type="button" class="btn btn-sm">Làm mới</button>
+              </div>
+              <p id="r2-status-text" class="hint">Đang tải trạng thái...</p>
+              <div id="r2-image-wrap" class="preview-frame">
+                <img id="r2-image" alt="Ảnh dashboard hiện tại trên R2" hidden />
+                <p id="r2-image-empty" class="empty-note" hidden>Chưa có ảnh nào trên R2.</p>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <script type="module" src="/admin/admin.js"></script>
+  </body>
+</html>
