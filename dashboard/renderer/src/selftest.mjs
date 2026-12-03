@@ -3,6 +3,7 @@ import { DEFAULT_CONFIG, SECTION_IDS, mergeConfig } from "./config.mjs";
 import { SAMPLE_DATA } from "./sample-data.mjs";
 import { buildDashboardSvg } from "./svg.mjs";
 import { renderSvgToPng } from "./render.mjs";
+import { isCacheUsable } from "./weather-source.mjs";
 
 function assertValidSvg(svg, label) {
   assert.ok(typeof svg === "string" && svg.startsWith("<svg"), `${label}: must start with <svg`);
@@ -89,10 +90,38 @@ for (const [name, partial] of cases) {
   assert.equal(c4.chart.hours, 24);
 }
 
+// 2b. isCacheUsable tests
+{
+  const now = Date.parse("2026-12-03T06:00:00Z");
+  const reqParams = { lat: 21.0285, lon: 105.8542, units: "metric", timezone: "Asia/Ho_Chi_Minh" };
+  const validCache = {
+    savedAt: "2026-12-03T05:00:00Z",
+    params: { ...reqParams },
+    data: SAMPLE_DATA,
+  };
+  assert.equal(isCacheUsable(validCache, reqParams, now), true);
+  assert.equal(
+    isCacheUsable({ ...validCache, savedAt: "2026-12-02T23:00:00Z" }, reqParams, now),
+    false,
+    "7h old cache should be rejected"
+  );
+  assert.equal(
+    isCacheUsable({ ...validCache, params: { ...reqParams, lat: 16.0678 } }, reqParams, now),
+    false,
+    "different lat should be rejected"
+  );
+  assert.equal(
+    isCacheUsable({ ...validCache, params: { ...reqParams, units: "imperial" } }, reqParams, now),
+    false,
+    "different units should be rejected"
+  );
+  assert.equal(isCacheUsable(null, reqParams, now), false);
+}
+
 // 3. Render PNG with resvg-wasm
 {
   const defaultSvg = buildDashboardSvg(SAMPLE_DATA, DEFAULT_CONFIG);
   const png = await renderSvgToPng(defaultSvg);
   assert.ok(Buffer.isBuffer(png) && png.length > 10000, `PNG size too small: ${png?.length}`);
-  console.log(`selftest passed (${cases.length} SVG variants + mergeConfig + PNG ${png.length} bytes)`);
+  console.log(`selftest passed (${cases.length} SVG variants + mergeConfig + isCacheUsable + PNG ${png.length} bytes)`);
 }

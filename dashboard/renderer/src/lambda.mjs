@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { configFromEnv, mergeConfig } from "./config.mjs";
-import { fetchWeatherData } from "./weather.mjs";
+import { getWeather } from "./weather-source.mjs";
 import { buildDashboardSvg, renderSvgToPng } from "./render.mjs";
 import { downloadJsonFromR2, uploadToR2 } from "./r2.mjs";
 
@@ -40,12 +40,7 @@ export async function loadConfig() {
 export async function handler(_event) {
   const t0 = Date.now();
   const cfg = await loadConfig();
-  const data = await fetchWeatherData({
-    lat: cfg.location.lat,
-    lon: cfg.location.lon,
-    timezone: cfg.location.timezone,
-    units: cfg.display.units,
-  });
+  const { data, source } = await getWeather(cfg, { useR2: true });
   const svg = buildDashboardSvg(data, cfg);
   const png = await renderSvgToPng(svg);
   const uploaded = await uploadToR2(png);
@@ -58,6 +53,7 @@ export async function handler(_event) {
       temp: data.current.temp,
       aqi: data.current.aqi.value,
       rotate: cfg.display.rotate,
+      source,
       ...uploaded,
       elapsedMs: ms,
     })

@@ -14,30 +14,96 @@ export function aqiSummary(usAqi) {
   return { value: String(v), label: "Very Poor", ratio: Math.min(0.98, 0.85 + ((v - 200) / 100) * 0.13) };
 }
 
-async function fetchWithRetry(url, opts = {}, { attempts = 4, timeoutMs = 20000 } = {}) {
+async function httpGetTextNode(url, headers, timeoutMs) {
+  const { default: https } = await import("node:https");
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let totalTimer;
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(totalTimer);
+      reject(err);
+    };
+    const succeed = (val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(totalTimer);
+      resolve(val);
+    };
+
+    const req = https.get(url, { headers, family: 4, timeout: timeoutMs }, (res) => {
+      const chunks = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("end", () => {
+        succeed({
+          status: res.statusCode ?? 0,
+          text: Buffer.concat(chunks).toString("utf8"),
+        });
+      });
+      res.on("error", fail);
+    });
+
+    totalTimer = setTimeout(() => {
+      const err = new Error("ETIMEDOUT_TOTAL");
+      err.code = "ETIMEDOUT_TOTAL";
+      req.destroy(err);
+      fail(err);
+    }, timeoutMs);
+
+    req.on("timeout", () => {
+      const err = new Error("ETIMEDOUT");
+      err.code = "ETIMEDOUT";
+      req.destroy(err);
+      fail(err);
+    });
+    req.on("error", fail);
+  });
+}
+
+/**
+ * Fetches JSON with per-attempt total timeout (including body read) and exponential backoff.
+ */
+export async function fetchJsonWithRetry(
+  url,
+  { headers = {} } = {},
+  { attempts = 4, timeoutMs = 25000, label = "Open-Meteo" } = {}
+) {
+  const isNode = typeof window === "undefined";
   let lastErr;
   for (let i = 0; i < attempts; i++) {
     try {
-      const res = await fetch(url, {
-        ...opts,
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (res.status !== 429 && res.status < 500) {
-        return res;
+      let status;
+      let text;
+      if (isNode) {
+        ({ status, text } = await httpGetTextNode(url, headers, timeoutMs));
+      } else {
+        const res = await fetch(url, {
+          headers,
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        status = res.status;
+        text = await res.text();
       }
-      if (i === attempts - 1) {
-        return res;
+
+      if (status >= 400 && status < 500 && status !== 429) {
+        const err = new Error(`${label} HTTP ${status}`);
+        err.noRetry = true;
+        throw err;
       }
-      console.warn(`Open-Meteo retry ${i + 1}/${attempts - 1}: HTTP ${res.status}`);
+      if (status === 429 || status >= 500) {
+        throw new Error(`HTTP ${status}`);
+      }
+      return JSON.parse(text);
     } catch (err) {
       lastErr = err;
-      if (i === attempts - 1) {
+      if (err?.noRetry || i === attempts - 1) {
         throw lastErr;
       }
       const reason = err?.cause?.code || err?.code || err?.message || String(err);
-      console.warn(`Open-Meteo retry ${i + 1}/${attempts - 1}: ${reason}`);
+      console.warn(`${label} retry ${i + 1}/${attempts - 1}: ${reason}`);
     }
-    await new Promise((r) => setTimeout(r, 2000 * 2 ** i));
+    await new Promise((r) => setTimeout(r, 1500 * 2 ** i + Math.random() * 1000));
   }
   throw lastErr;
 }
@@ -63,21 +129,20 @@ export async function fetchWeatherData({ lat, lon, timezone = "Asia/Ho_Chi_Minh"
     `&timezone=${encodeURIComponent(timezone)}` +
     `&current=us_aqi,european_aqi`;
 
-  const fetchOpts =
+  const headers =
     typeof window === "undefined"
-      ? { headers: { "User-Agent": "PokeFrame-Dashboard/1.0" } }
+      ? { "User-Agent": "PokeFrame-Dashboard/1.0" }
       : {};
 
-  const [fRes, aRes] = await Promise.all([
-    fetchWithRetry(forecastUrl, fetchOpts),
-    fetchWithRetry(aqiUrl, fetchOpts, { attempts: 2, timeoutMs: 15000 }).catch(() => null),
+  const [f, a] = await Promise.all([
+    fetchJsonWithRetry(forecastUrl, { headers }, { attempts: 4, timeoutMs: 25000, label: "Open-Meteo forecast" }),
+    fetchJsonWithRetry(aqiUrl, { headers }, { attempts: 2, timeoutMs: 15000, label: "Open-Meteo AQI" }).catch(
+      (err) => {
+        console.warn(`Open-Meteo AQI unavailable: ${err?.message || err}`);
+        return null;
+      }
+    ),
   ]);
-
-  if (!fRes.ok) {
-    throw new Error(`Open-Meteo forecast HTTP ${fRes.status}`);
-  }
-  const f = await fRes.json();
-  const a = aRes && aRes.ok ? await aRes.json() : null;
 
   const cur = f.current;
   const currentTimeStr = cur.time; // "YYYY-MM-DDTHH:MM" in local timezone
@@ -114,6 +179,7 @@ export async function fetchWeatherData({ lat, lon, timezone = "Asia/Ho_Chi_Minh"
   }
 
   return {
+    fetchedAt: new Date().toISOString(),
     timezone: f.timezone || timezone,
     units: isImperial ? "imperial" : "metric",
     current: {
