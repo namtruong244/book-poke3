@@ -8,6 +8,9 @@ boox-poke3/
 │   ├── pokeframe.py        # CAD tham số (FreeCAD script) – sửa thông số rồi chạy lại
 │   ├── render_preview.py   # render ảnh xem trước
 │   └── out/                # STEP + STL + FCStd + params.json + preview.png
+├── dashboard/
+│   ├── renderer/           # Render SVG/PNG thời tiết (Open-Meteo / MET Norway -> R2) + SAM template
+│   └── worker/             # Cloudflare Worker phục vụ ảnh R2 & trang chỉnh sửa /admin
 ├── firmware/android/       # App Android "PokeFrame" (Kotlin) chạy trên Poke 3
 ├── firmware/dashboard_mock.png  # mô phỏng giao diện dashboard
 ├── tools/push_photos.py    # đồng bộ thư mục ảnh từ máy tính lên khung
@@ -261,6 +264,16 @@ Trong lúc máy ở chế độ cài đặt, mở `http://<ip>:8080` trên đi�
 
 Có PIN thì gửi header `X-Pin`. Server chỉ dùng trong LAN, **không mở ra Internet**. Khi máy ngủ thì server không trả lời.
 
+### Dashboard thời tiết trên Cloud (AWS Lambda / GitHub Actions + Cloudflare R2)
+
+Ngoài phần tự vẽ dashboard ngay trên app Android, repo có sẵn hệ thống render ảnh dashboard thời tiết từ xa (`1448×1072` grayscale PNG) để Poke 3 tải trực tiếp qua chế độ **Ảnh từ URL**:
+
+- **Renderer (`dashboard/renderer`)**: lấy dữ liệu thời tiết từ **Open-Meteo** (tự động chuyển sang **MET Norway `api.met.no`** khi Open-Meteo timeout/lỗi, kèm **cache 6 giờ** `weather-cache.json` trên R2 và AQI từ Open-Meteo), vẽ SVG → PNG bằng `@resvg/resvg-wasm` và upload lên **Cloudflare R2**.
+- **Chạy định kỳ**: mặc định trên nhánh này dùng **AWS Lambda (`arm64`, `ap-southeast-1`) + EventBridge Scheduler** (phút `:28`/`:58`, `05:28–22:58` giờ VN) để tránh việc dải IP Azure US của GitHub Actions bị `api.open-meteo.com` drop kết nối; vẫn giữ workflow GitHub Actions chạy tay dự phòng.
+- **Cloudflare Worker (`dashboard/worker`)**: phục vụ ảnh `/dashboard.png?token=...` siêu nhanh từ R2 và trang chỉnh sửa giao diện trực quan `/admin/` (nút *Lưu & vẽ lại ngay* gọi thẳng AWS Lambda Function URL).
+
+Xem chi tiết cài đặt, GitHub Secrets và hướng dẫn deploy tại [dashboard/README.md](dashboard/README.md).
+
 ---
 
 ## 4. Hạn chế đã biết / việc cần làm
@@ -283,6 +296,7 @@ Có PIN thì gửi header `X-Pin`. Server chỉ dùng trong LAN, **không mở r
 - [BOOX Help – Screensaver](https://help.boox.com/hc/en-us/articles/10701146091284-Screensaver) · [Screensavers (Transparent)](https://help.boox.com/hc/en-us/articles/8569260546196-Screensavers)
 - [The eBook Reader – màn chờ trong suốt trên BOOX](https://blog.the-ebook-reader.com/2020/12/15/e-ink-ereaders-the-best-screensaver-is-no-screensaver/)
 - [Open-Meteo API](https://open-meteo.com/en/docs)
+- [MET Norway Weather API](https://api.met.no/weatherapi/locationforecast/2.0/documentation) – nguồn thời tiết dự phòng miễn phí (CC BY 4.0)
 - [Inter](https://rsms.me/inter/) (SIL Open Font License, `assets/fonts/`) – font của dashboard
 - [Hagb/decryptBooxUpdateUpx](https://github.com/Hagb/decryptBooxUpdateUpx) – giải mã firmware `.upx` của BOOX
 - [Magisk](https://github.com/topjohnwu/Magisk)

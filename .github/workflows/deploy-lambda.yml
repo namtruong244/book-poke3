@@ -1,0 +1,130 @@
+name: Deploy AWS Lambda Renderer (SAM)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "dashboard/renderer/**"
+      - ".github/workflows/deploy-lambda.yml"
+
+concurrency:
+  group: deploy-lambda
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: dashboard/renderer/package-lock.json
+
+      - name: Install dependencies
+        working-directory: dashboard/renderer
+        run: npm ci --no-audit --no-fund
+
+      - name: Self-test
+        working-directory: dashboard/renderer
+        run: npm run check
+
+      - name: Check required secrets
+        id: check_secrets
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          R2_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          if [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ] || [ -z "$R2_ACCOUNT_ID" ] || [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ]; then
+            echo "Thiếu AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, CLOUDFLARE_ACCOUNT_ID, R2_ACCESS_KEY_ID hoặc R2_SECRET_ACCESS_KEY trong GitHub Secrets."
+            if [ "${{ github.event_name }}" = "push" ]; then
+              echo "Bỏ qua deploy AWS Lambda cho tới khi bạn thiết lập đủ Secrets."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            exit 1
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS credentials
+        if: steps.check_secrets.outputs.skip != 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-southeast-1' }}
+
+      - name: Setup AWS SAM CLI
+        if: steps.check_secrets.outputs.skip != 'true'
+        uses: aws-actions/setup-sam@v2
+
+      - name: Build & deploy Lambda with SAM
+        if: steps.check_secrets.outputs.skip != 'true'
+        working-directory: dashboard/renderer
+        env:
+          STACK_NAME: ${{ vars.AWS_STACK_NAME || 'pokeframe-weather-renderer' }}
+          R2_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ vars.R2_BUCKET || 'pokeframe-dashboard' }}
+          R2_OBJECT_KEY: ${{ vars.R2_OBJECT_KEY || 'dashboard.png' }}
+          R2_CONFIG_KEY: ${{ vars.R2_CONFIG_KEY || 'config.json' }}
+          R2_WEATHER_CACHE_KEY: ${{ vars.R2_WEATHER_CACHE_KEY || 'weather-cache.json' }}
+          WEATHER_PROVIDER: ${{ vars.WEATHER_PROVIDER || 'auto' }}
+          RENDER_TOKEN: ${{ secrets.LAMBDA_RENDER_TOKEN }}
+          DASH_PLACE: ${{ vars.DASH_PLACE || 'Hà Nội, Việt Nam' }}
+          DASH_LAT: ${{ vars.DASH_LAT || '21.0285' }}
+          DASH_LON: ${{ vars.DASH_LON || '105.8542' }}
+          DASH_TIMEZONE: ${{ vars.DASH_TIMEZONE || 'Asia/Ho_Chi_Minh' }}
+          DASH_UNITS: ${{ vars.DASH_UNITS || 'metric' }}
+          DASH_LOCALE: ${{ vars.DASH_LOCALE || 'en' }}
+          DASH_24H: ${{ vars.DASH_24H || 'false' }}
+          DASH_ROTATE: ${{ vars.DASH_ROTATE || '0' }}
+        run: |
+          sam build
+          PARAMS=(
+            "DashPlace=${DASH_PLACE}"
+            "DashLat=${DASH_LAT}"
+            "DashLon=${DASH_LON}"
+            "DashTimezone=${DASH_TIMEZONE}"
+            "DashUnits=${DASH_UNITS}"
+            "DashLocale=${DASH_LOCALE}"
+            "Dash24h=${DASH_24H}"
+            "DashRotate=${DASH_ROTATE}"
+            "R2AccountId=${R2_ACCOUNT_ID}"
+            "R2Bucket=${R2_BUCKET}"
+            "R2ObjectKey=${R2_OBJECT_KEY}"
+            "R2ConfigKey=${R2_CONFIG_KEY}"
+            "R2WeatherCacheKey=${R2_WEATHER_CACHE_KEY}"
+            "WeatherProvider=${WEATHER_PROVIDER}"
+            "RenderToken=${RENDER_TOKEN}"
+            "R2AccessKeyId=${R2_ACCESS_KEY_ID}"
+            "R2SecretAccessKey=${R2_SECRET_ACCESS_KEY}"
+          )
+          sam deploy \
+            --stack-name "$STACK_NAME" \
+            --resolve-s3 \
+            --capabilities CAPABILITY_IAM \
+            --no-confirm-changeset \
+            --no-fail-on-empty-changeset \
+            --parameter-overrides "${PARAMS[@]}"
+
+      - name: Print RenderFunctionUrl
+        if: steps.check_secrets.outputs.skip != 'true'
+        env:
+          STACK_NAME: ${{ vars.AWS_STACK_NAME || 'pokeframe-weather-renderer' }}
+        run: |
+          URL=$(aws cloudformation describe-stacks \
+            --stack-name "$STACK_NAME" \
+            --query "Stacks[0].Outputs[?OutputKey=='RenderFunctionUrl'].OutputValue" \
+            --output text)
+          echo "RenderFunctionUrl: $URL"
+          echo "Hãy copy URL trên vào GitHub Secret LAMBDA_RENDER_URL rồi chạy lại workflow Deploy Cloudflare Worker (R2)."

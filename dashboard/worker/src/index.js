@@ -44,6 +44,40 @@ function checkAdminAuth(request, env) {
 }
 
 async function dispatchRender(env) {
+  if (env.LAMBDA_RENDER_URL) {
+    const res = await fetch(env.LAMBDA_RENDER_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.LAMBDA_RENDER_TOKEN || ""}`,
+        "User-Agent": "pokeframe-dashboard-worker",
+      },
+    });
+    const rawText = await res.text().catch(() => "");
+    let body = null;
+    try {
+      body = rawText ? JSON.parse(rawText) : null;
+    } catch {
+      body = null;
+    }
+    if (res.ok && body?.ok !== false) {
+      return {
+        ok: true,
+        completed: true,
+        backend: "aws-lambda",
+        status: res.status,
+        message: "Rendered via AWS Lambda",
+        result: body,
+      };
+    }
+    return {
+      ok: false,
+      completed: false,
+      backend: "aws-lambda",
+      status: res.status,
+      message: `AWS Lambda render failed: HTTP ${res.status} ${body?.error || rawText}`.trim(),
+    };
+  }
+
   const token = env.GH_DISPATCH_TOKEN;
   const repo = env.GITHUB_REPO;
   const workflow = env.GITHUB_WORKFLOW || "render-dashboard.yml";
@@ -52,8 +86,9 @@ async function dispatchRender(env) {
   if (!token || !repo) {
     return {
       ok: false,
+      completed: false,
       status: 0,
-      message: "Thiếu GH_DISPATCH_TOKEN hoặc GITHUB_REPO — không thể kích hoạt GitHub Actions",
+      message: "Thiếu LAMBDA_RENDER_URL hoặc GH_DISPATCH_TOKEN/GITHUB_REPO — không thể kích hoạt render",
     };
   }
 
@@ -73,6 +108,8 @@ async function dispatchRender(env) {
   if (res.status === 204) {
     return {
       ok: true,
+      completed: false,
+      backend: "github-actions",
       status: 204,
       message: `Dispatched ${repo}/${workflow}@${ref}`,
     };
@@ -80,6 +117,8 @@ async function dispatchRender(env) {
   const body = await res.text().catch(() => "");
   return {
     ok: false,
+    completed: false,
+    backend: "github-actions",
     status: res.status,
     message: `GitHub dispatch failed: HTTP ${res.status} ${body}`.trim(),
   };
@@ -150,7 +189,8 @@ async function handleApi(request, env, url) {
     return jsonResponse({
       image: imgHead ? { uploaded: imgHead.uploaded.toISOString(), size: imgHead.size } : null,
       config: cfgHead ? { uploaded: cfgHead.uploaded.toISOString(), size: cfgHead.size } : null,
-      dispatchConfigured: Boolean(env.GH_DISPATCH_TOKEN && env.GITHUB_REPO),
+      dispatchConfigured: Boolean(env.LAMBDA_RENDER_URL || (env.GH_DISPATCH_TOKEN && env.GITHUB_REPO)),
+      renderBackend: env.LAMBDA_RENDER_URL ? "aws-lambda" : "github-actions",
     });
   }
 
@@ -213,8 +253,8 @@ export default {
    * Gọi GitHub Actions workflow_dispatch đúng phút :28/:58, không bao giờ bị khóa 60 ngày.
    */
   async scheduled(_controller, env) {
-    if (!env.GH_DISPATCH_TOKEN || !env.GITHUB_REPO) {
-      console.warn("Missing GH_DISPATCH_TOKEN or GITHUB_REPO — skipping workflow dispatch");
+    if (!env.LAMBDA_RENDER_URL && (!env.GH_DISPATCH_TOKEN || !env.GITHUB_REPO)) {
+      console.warn("Missing LAMBDA_RENDER_URL and GH_DISPATCH_TOKEN/GITHUB_REPO — skipping render");
       return;
     }
     const res = await dispatchRender(env);

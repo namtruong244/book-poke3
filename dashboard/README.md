@@ -1,18 +1,19 @@
-# PokeFrame Custom Weather Dashboard (GitHub Actions + Cloudflare R2 + Worker — \$0/tháng)
+# PokeFrame Custom Weather Dashboard (AWS Lambda + Cloudflare R2 + Worker — \$0/tháng)
 
-Kiến trúc **miễn phí 100%** (chỉ cần tài khoản **GitHub** + **Cloudflare Free**, không cần thẻ/tài khoản AWS), kết hợp tốc độ tải siêu nhanh (~50–150 ms tại Việt Nam):
+Kiến trúc chạy trên **AWS Free Tier** (Lambda `arm64` ở `ap-southeast-1` + EventBridge Scheduler) kết hợp **Cloudflare R2 + Worker Free** để tải ảnh siêu nhanh (~50–150 ms tại Việt Nam):
 
 ```
-Cloudflare Worker Cron Trigger (phút :28, :58 — 05:28–22:58 giờ VN, <1 ms CPU)
-  ──► GitHub API workflow_dispatch (không bao giờ bị khóa 60 ngày)
-        ──► GitHub Actions: Open-Meteo + @resvg/resvg-wasm (~220 ms)
-              └──► Upload dashboard.png (1448×1072, ~150 KB) ──► Cloudflare R2 (Free, $0 egress)
-                                                                      ▲
+EventBridge Scheduler (phút :28, :58 — 05:28–22:58 giờ VN)
+  ──► AWS Lambda (ap-southeast-1): Open-Meteo (dự phòng MET Norway + R2 cache) + @resvg/resvg-wasm
+        └──► Upload dashboard.png (1448×1072, ~140 KB) ──► Cloudflare R2 (Free, $0 egress)
+                                                              ▲
 BOOX Poke 3 (Get URL) ──► Cloudflare Worker Free (<1 ms CPU, kiểm tra ?token=)
+Trang /admin ("Lưu & vẽ lại ngay") ──► Worker ──► POST Lambda Function URL (Bearer LAMBDA_RENDER_TOKEN)
 ```
 
 - **Chi phí thực tế: \$0/tháng**
-  - GitHub Actions: không giới hạn ở repo public; ~1.080 phút/tháng ở repo private (nằm gọn trong 2.000 phút Free Tier).
+  - AWS Lambda Free Tier: 1.000.000 request & 400.000 GB-giây/tháng (~1.080 lần chạy/tháng × 512 MB × 3s chỉ dùng < 0,5% Free Tier).
+  - EventBridge Scheduler: 14.000.000 lần kích hoạt miễn phí/tháng.
   - Cloudflare R2 Free: 10 GB lưu trữ, 0 phí băng thông.
   - Cloudflare Worker Free: 100.000 request/ngày, chỉ đọc từ R2 nên tốn < 1 ms CPU.
 
@@ -40,20 +41,26 @@ Vào repo GitHub → **Settings → Secrets and variables → Actions**:
 
 ### A. Tab **Secrets** (bắt buộc)
 
-| Tên Secret | Cách lấy trên Cloudflare Dashboard |
+| Tên Secret | Cách lấy / Giá trị |
 |---|---|
 | `CLOUDFLARE_ACCOUNT_ID` | Trang chính **Workers & Pages** hoặc **R2** → cột phải **Account ID** |
-| `CLOUDFLARE_API_TOKEN` | **My Profile → API Tokens → Create Token** → chọn template **Edit Cloudflare Workers** (cần thêm quyền **Workers R2 Storage: Edit** để Action tự tạo bucket) |
+| `CLOUDFLARE_API_TOKEN` | **My Profile → API Tokens → Create Token** → chọn template **Edit Cloudflare Workers** (thêm quyền **Workers R2 Storage: Edit** để tự tạo bucket) |
 | `R2_ACCESS_KEY_ID` | **R2 → Manage R2 API Tokens → Create API Token** (quyền *Object Read & Write*) → **Access Key ID** |
 | `R2_SECRET_ACCESS_KEY` | Cùng màn hình tạo R2 API Token ở trên → **Secret Access Key** |
+| `AWS_ACCESS_KEY_ID` | IAM User trên AWS có quyền deploy SAM (CloudFormation, S3, Lambda, IAM, EventBridge Scheduler) → **Access Key ID** |
+| `AWS_SECRET_ACCESS_KEY` | **Secret Access Key** của IAM User ở trên |
+| `LAMBDA_RENDER_TOKEN` | Chuỗi bí mật ngẫu nhiên (vd. `openssl rand -hex 24`) để Worker xác thực khi gọi Lambda Function URL |
+| `LAMBDA_RENDER_URL` | Output `RenderFunctionUrl` in ra sau lần chạy đầu workflow **`Deploy AWS Lambda Renderer (SAM)`** |
 | `DASH_TOKEN` *(khuyên dùng)* | Chuỗi mật khẩu tuỳ bạn đặt (vd. `my-secret-123`) để bảo vệ URL ảnh |
 | `ADMIN_TOKEN` *(bắt buộc cho `/admin`)* | Mật khẩu đăng nhập trang chỉnh sửa web `/admin/` (nếu chưa đặt sẽ tạm dùng `DASH_TOKEN`) |
-| `GH_DISPATCH_TOKEN` | GitHub **Fine-grained Personal Access Token** (chỉ chọn repo này, quyền **Actions: Read and write**) để Cloudflare Worker Cron tự kích hoạt `render-dashboard.yml` mỗi 30 phút |
 
-### B. Tab **Variables** (tuỳ chọn — có sẵn mặc định cho Hà Nội)
+### B. Tab **Variables** (tuỳ chọn — có sẵn mặc định cho Hà Nội & Singapore)
 
 | Tên Variable | Mặc định | Ghi chú |
 |---|---|---|
+| `AWS_REGION` | `ap-southeast-1` | Region deploy Lambda (Singapore, gần VN và tránh dải IP Azure US) |
+| `AWS_STACK_NAME` | `pokeframe-weather-renderer` | Tên stack CloudFormation/SAM |
+| `WEATHER_PROVIDER` | `auto` | `auto` (Open-Meteo, lỗi tự sang MET Norway), `open-meteo`, hoặc `met-no` |
 | `DASH_PLACE` | `Hà Nội, Việt Nam` | Tên địa điểm hiện ở tiêu đề |
 | `DASH_LAT` | `21.0285` | Vĩ độ |
 | `DASH_LON` | `105.8542` | Kinh độ |
@@ -67,18 +74,18 @@ Vào repo GitHub → **Settings → Secrets and variables → Actions**:
 
 ---
 
-## 3. Chạy 2 GitHub Actions để kích hoạt
+## 3. Deploy bằng GitHub Actions (3 bước)
 
 Vào tab **Actions** trên GitHub:
 
-1. Chạy **`Deploy Cloudflare Worker (R2)`** (`Run workflow`):
-   - Tự tạo bucket `pokeframe-dashboard`, deploy Worker và đồng bộ secret `DASH_TOKEN`.
-   - Mở log bước deploy để lấy URL Worker dạng:
-     `https://pokeframe-dashboard.<subdomain>.workers.dev`
-2. Chạy **`Render Weather Dashboard to R2`** (`Run workflow`):
-   - Tự vẽ ảnh PNG mới nhất và đẩy lên R2. Từ đây về sau, Action tự chạy định kỳ mỗi 30 phút (05:28–22:58 giờ VN).
-3. Mở thử trình duyệt:
-   `https://pokeframe-dashboard.<subdomain>.workers.dev/dashboard.png?token=<DASH_TOKEN>`
+1. Chạy **`Deploy AWS Lambda Renderer (SAM)`** (`Run workflow`):
+   - Build & deploy Lambda + EventBridge Scheduler lên `ap-southeast-1`.
+   - Mở log bước `Print RenderFunctionUrl` và copy URL dạng `https://xxxx.lambda-url.ap-southeast-1.on.aws/`.
+2. Thêm Secret **`LAMBDA_RENDER_URL`** bằng URL vừa copy ở bước 1.
+3. Chạy **`Deploy Cloudflare Worker (R2)`** (`Run workflow`):
+   - Tự tạo bucket `pokeframe-dashboard`, deploy Worker và đồng bộ `DASH_TOKEN`, `ADMIN_TOKEN`, `LAMBDA_RENDER_URL`, `LAMBDA_RENDER_TOKEN`.
+   - Mở trang `/admin/` rồi bấm **Lưu & vẽ lại ngay** để tạo ngay ảnh đầu tiên lên R2.
+   - Kiểm tra URL ảnh: `https://pokeframe-dashboard.<subdomain>.workers.dev/dashboard.png?token=<DASH_TOKEN>`
 
 ---
 
@@ -111,8 +118,8 @@ Thay vì sửa code hay GitHub Variables thủ công, bạn có thể chỉnh s�
   - Bật/tắt và đổi thứ tự 4 khối chính (`header`, `hero`, `chart`, `forecast`) và 8 ô thông số.
   - Đổi tên nhãn chữ, cỡ chữ, bảng màu (hoặc chuyển nhanh sang thang xám) kèm **xem trước trực tiếp** dùng chung mã vẽ SVG với renderer.
 - **Cách lưu & áp dụng:**
-  - Bấm **Lưu** → ghi cấu hình vào `config.json` trên R2; lần chạy định kỳ tiếp theo của GitHub Actions sẽ tự dùng cấu hình này.
-  - Bấm **Lưu & vẽ lại ngay** → lưu `config.json` lên R2 và kích hoạt ngay workflow `Render Weather Dashboard to R2` (chờ ~30–60 giây để ảnh mới xuất hiện).
+  - Bấm **Lưu** → ghi cấu hình vào `config.json` trên R2; lần chạy định kỳ tiếp theo của AWS Lambda (EventBridge Scheduler) sẽ tự dùng cấu hình này.
+  - Bấm **Lưu & vẽ lại ngay** → lưu `config.json` lên R2 và gọi thẳng AWS Lambda Function URL để render & cập nhật ảnh mới ngay lập tức (thường chỉ mất ~1–3 giây).
 - **Thứ tự ưu tiên cấu hình:** Cấu hình lưu trên web (`config.json` trên R2) **ưu tiên cao hơn** `DASH_CONFIG_FILE` và các GitHub Variables (`DASH_PLACE`, `DASH_LAT`, ...).
 
 ### Chạy thử Worker & trang `/admin` trên máy tính (local)
@@ -135,11 +142,29 @@ Mở `http://localhost:8787/admin/` và đăng nhập bằng `test`.
 
 ---
 
-## (Tuỳ chọn) Dùng AWS Lambda thay cho GitHub Actions Cron
+## 6. Nguồn thời tiết & cơ chế dự phòng 3 lớp
 
-GitHub Actions cron đôi khi có thể trễ vài phút vào giờ cao điểm. Nếu bạn muốn lịch chạy chuẩn từng phút trên AWS Free Tier, repo vẫn có sẵn [renderer/template.yaml](renderer/template.yaml) (AWS SAM — EventBridge Scheduler + Lambda `arm64` → upload lên cùng bucket Cloudflare R2):
+Ở chế độ mặc định `WEATHER_PROVIDER=auto`, renderer xử lý theo thứ tự 3 lớp để dashboard luôn cập nhật ổn định:
+
+1. **Open-Meteo (`api.open-meteo.com`)** *(ưu tiên — fail-fast 2×7s)*: có đủ **Visibility**, **%** xác suất mưa gốc và **UV** đã tính độ che phủ mây.
+2. **MET Norway (`api.met.no`)** *(tự chuyển nếu Open-Meteo lỗi hoặc bị chặn IP)*: có đủ nhiệt độ, `Feels Like`, độ ẩm, gió, áp suất, bình minh/hoàng hôn và dự báo 7 ngày; **AQI** vẫn lấy song song từ `air-quality-api.open-meteo.com`. Khác biệt nhỏ: `Visibility` hiện `—`, `%` mưa trên biểu đồ được ước lượng từ lượng mưa (`mm/giờ`), và UV là `clear_sky`.
+3. **Cache R2 (`weather-cache.json`, tối đa 6 giờ)**: nếu cả 2 API đều lỗi, renderer tự lấy lại dữ liệu hợp lệ gần nhất cùng toạ độ/đơn vị/múi giờ từ R2 để vẫn xuất ảnh và ghi cảnh báo.
+
+### Chuyển từ nhánh `main` (GitHub Actions) sang `feat/aws-lambda` (AWS Lambda)
+
+1. Merge nhánh `feat/aws-lambda` vào `main` rồi push lên GitHub.
+2. Thêm các GitHub Secrets: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, và `LAMBDA_RENDER_TOKEN` (chuỗi bí mật tự tạo).
+3. Chạy workflow **`Deploy AWS Lambda Renderer (SAM)`**, copy `RenderFunctionUrl` từ log đưa vào GitHub Secret **`LAMBDA_RENDER_URL`**.
+4. Chạy lại workflow **`Deploy Cloudflare Worker (R2)`** để Worker đồng bộ URL/token mới cho trang `/admin/`.
+
+---
+
+## Deploy thủ công AWS Lambda từ máy tính (tuỳ chọn)
+
+Nếu bạn đã cài AWS CLI và AWS SAM CLI trên máy tính:
 
 ```bash
 cd dashboard/renderer
 sam build && sam deploy --guided
 ```
+Sau khi deploy xong, copy output `RenderFunctionUrl` đưa vào secret `LAMBDA_RENDER_URL` của Cloudflare Worker (trên GitHub Actions hoặc qua `npx wrangler secret put LAMBDA_RENDER_URL`).

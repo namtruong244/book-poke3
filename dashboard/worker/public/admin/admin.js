@@ -552,7 +552,7 @@ async function refreshR2Status(fetchImage = true) {
 
     if (!status.dispatchConfigured) {
       btnSaveRender.disabled = true;
-      btnSaveRender.title = "Thiếu GH_DISPATCH_TOKEN hoặc GITHUB_REPO trên Worker";
+      btnSaveRender.title = "Thiếu cấu hình render backend (LAMBDA_RENDER_URL hoặc GH_DISPATCH_TOKEN) trên Worker";
     } else {
       btnSaveRender.disabled = false;
       btnSaveRender.title = "";
@@ -642,14 +642,20 @@ btnSaveRender.addEventListener("click", async () => {
   try {
     const prevUploaded = lastKnownUploaded;
     await saveConfig();
-    setStatus("Đang kích hoạt GitHub Actions để vẽ lại...");
+    setStatus("Đang gửi lệnh vẽ lại...");
     const res = await apiFetch("/api/render", { method: "POST" });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.ok) {
       throw new Error(data.message || data.error || `HTTP ${res.status}`);
     }
-    setStatus("Đã kích hoạt GitHub Actions, đang chờ ảnh mới (~30–60 giây)...");
-    startPollingForRender(prevUploaded);
+    if (data.completed) {
+      stopPolling();
+      await refreshR2Status(true);
+      setStatus("Đã vẽ lại xong và cập nhật ảnh trên R2!");
+    } else {
+      setStatus("Đã kích hoạt vẽ lại, đang chờ ảnh mới (~30–60 giây)...");
+      startPollingForRender(prevUploaded);
+    }
   } catch (err) {
     if (err.message !== "Unauthorized") setStatus(`Lỗi vẽ lại: ${err.message}`, true);
   }

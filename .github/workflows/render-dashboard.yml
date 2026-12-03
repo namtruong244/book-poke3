@@ -1,14 +1,9 @@
 name: Render Weather Dashboard to R2
 
-# Được kích hoạt định kỳ bởi Cloudflare Worker Cron Trigger (phút :28, :58 từ 05:28–22:58 giờ VN)
-# qua API workflow_dispatch — chạy đúng giờ và không bao giờ bị khóa sau 60 ngày không commit.
+# Trên nhánh AWS Lambda, EventBridge Scheduler chạy định kỳ thay cho workflow này.
+# Chỉ giữ workflow_dispatch làm phương án chạy tay dự phòng khi cần.
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "dashboard/renderer/**"
-      - ".github/workflows/render-dashboard.yml"
 
 concurrency:
   group: render-dashboard
