@@ -118,7 +118,7 @@ Thay vì sửa code hay GitHub Variables thủ công, bạn có thể chỉnh s�
   - Bật/tắt và đổi thứ tự 4 khối chính (`header`, `hero`, `chart`, `forecast`) và 8 ô thông số.
   - Đổi tên nhãn chữ, cỡ chữ, bảng màu (hoặc chuyển nhanh sang thang xám) kèm **xem trước trực tiếp** dùng chung mã vẽ SVG với renderer.
 - **Cách lưu & áp dụng:**
-  - Bấm **Lưu** → ghi cấu hình vào `config.json` trên R2; lần chạy định kỳ tiếp theo của GitHub Actions sẽ tự dùng cấu hình này.
+  - Bấm **Lưu** → ghi cấu hình vào `config.json` trên R2; lần chạy định kỳ tiếp theo của AWS Lambda (EventBridge Scheduler) sẽ tự dùng cấu hình này.
   - Bấm **Lưu & vẽ lại ngay** → lưu `config.json` lên R2 và gọi thẳng AWS Lambda Function URL để render & cập nhật ảnh mới ngay lập tức (thường chỉ mất ~1–3 giây).
 - **Thứ tự ưu tiên cấu hình:** Cấu hình lưu trên web (`config.json` trên R2) **ưu tiên cao hơn** `DASH_CONFIG_FILE` và các GitHub Variables (`DASH_PLACE`, `DASH_LAT`, ...).
 
@@ -139,6 +139,23 @@ npx wrangler dev
 ```
 
 Mở `http://localhost:8787/admin/` và đăng nhập bằng `test`.
+
+---
+
+## 6. Nguồn thời tiết & cơ chế dự phòng 3 lớp
+
+Ở chế độ mặc định `WEATHER_PROVIDER=auto`, renderer xử lý theo thứ tự 3 lớp để dashboard luôn cập nhật ổn định:
+
+1. **Open-Meteo (`api.open-meteo.com`)** *(ưu tiên — fail-fast 2×7s)*: có đủ **Visibility**, **%** xác suất mưa gốc và **UV** đã tính độ che phủ mây.
+2. **MET Norway (`api.met.no`)** *(tự chuyển nếu Open-Meteo lỗi hoặc bị chặn IP)*: có đủ nhiệt độ, `Feels Like`, độ ẩm, gió, áp suất, bình minh/hoàng hôn và dự báo 7 ngày; **AQI** vẫn lấy song song từ `air-quality-api.open-meteo.com`. Khác biệt nhỏ: `Visibility` hiện `—`, `%` mưa trên biểu đồ được ước lượng từ lượng mưa (`mm/giờ`), và UV là `clear_sky`.
+3. **Cache R2 (`weather-cache.json`, tối đa 6 giờ)**: nếu cả 2 API đều lỗi, renderer tự lấy lại dữ liệu hợp lệ gần nhất cùng toạ độ/đơn vị/múi giờ từ R2 để vẫn xuất ảnh và ghi cảnh báo.
+
+### Chuyển từ nhánh `main` (GitHub Actions) sang `feat/aws-lambda` (AWS Lambda)
+
+1. Merge nhánh `feat/aws-lambda` vào `main` rồi push lên GitHub.
+2. Thêm các GitHub Secrets: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, và `LAMBDA_RENDER_TOKEN` (chuỗi bí mật tự tạo).
+3. Chạy workflow **`Deploy AWS Lambda Renderer (SAM)`**, copy `RenderFunctionUrl` từ log đưa vào GitHub Secret **`LAMBDA_RENDER_URL`**.
+4. Chạy lại workflow **`Deploy Cloudflare Worker (R2)`** để Worker đồng bộ URL/token mới cho trang `/admin/`.
 
 ---
 
