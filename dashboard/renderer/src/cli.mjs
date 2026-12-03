@@ -4,20 +4,25 @@ import { fileURLToPath } from "node:url";
 import { fetchWeatherData } from "./weather.mjs";
 import { buildDashboardSvg, renderSvgToPng } from "./render.mjs";
 import { uploadToR2 } from "./r2.mjs";
-import { readEnvOptions } from "./lambda.mjs";
+import { loadConfig } from "./lambda.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const outDir = join(__dirname, "..");
 
 const shouldUpload = process.argv.includes("--upload");
-const opts = readEnvOptions();
+const cfg = await loadConfig();
 
 const t0 = Date.now();
-console.log(`Fetching Open-Meteo for ${opts.place} (${opts.lat}, ${opts.lon})...`);
-const data = await fetchWeatherData(opts);
+console.log(`Fetching Open-Meteo for ${cfg.location.place} (${cfg.location.lat}, ${cfg.location.lon})...`);
+const data = await fetchWeatherData({
+  lat: cfg.location.lat,
+  lon: cfg.location.lon,
+  timezone: cfg.location.timezone,
+  units: cfg.display.units,
+});
 
 const t1 = Date.now();
-const svg = buildDashboardSvg(data, opts);
+const svg = buildDashboardSvg(data, cfg);
 const png = await renderSvgToPng(svg);
 const t2 = Date.now();
 

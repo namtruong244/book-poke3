@@ -2,8 +2,18 @@ name = "pokeframe-dashboard"
 main = "src/index.js"
 compatibility_date = "2026-01-01"
 
+[build]
+command = "node scripts/copy-shared.mjs"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+html_handling = "auto-trailing-slash"
+not_found_handling = "none"
+
 [vars]
 R2_OBJECT_KEY = "dashboard.png"
+R2_CONFIG_KEY = "config.json"
 GITHUB_REPO = "namtruong244/book-poke3"
 GITHUB_WORKFLOW = "render-dashboard.yml"
 GITHUB_REF = "main"
@@ -22,4 +32,5 @@ crons = [
 
 # Secrets cần đồng bộ (tự động qua deploy-worker.yml):
 #   DASH_TOKEN        - bảo vệ URL ảnh (?token=...)
+#   ADMIN_TOKEN       - mật khẩu trang /admin
 #   GH_DISPATCH_TOKEN - GitHub PAT (Actions: Read and write) để kích hoạt render-dashboard.yml

@@ -1,7 +1,13 @@
 /**
- * Cloudflare Worker (Free Tier, < 1 ms CPU) serving the pre-rendered dashboard PNG from R2.
- * URL format for PokeFrame: https://<worker>.workers.dev/dashboard.png?token=<DASH_TOKEN>
+ * Cloudflare Worker serving:
+ * - Pre-rendered dashboard PNG from R2 at /dashboard.png?token=<DASH_TOKEN>
+ * - Protected admin API at /api/* for the /admin web editor
+ * - Cron trigger calling GitHub Actions workflow_dispatch
  */
+
+import { DEFAULT_CONFIG, mergeConfig } from "../../renderer/src/config.mjs";
+
+const MAX_CONFIG_BYTES = 64 * 1024;
 
 function timingSafeEqual(a, b) {
   const enc = new TextEncoder();
@@ -13,13 +19,169 @@ function timingSafeEqual(a, b) {
   return diff === 0;
 }
 
+function jsonResponse(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+function checkAdminAuth(request, env) {
+  const secret = env.ADMIN_TOKEN || env.DASH_TOKEN || "";
+  if (!secret) {
+    return jsonResponse({ error: "ADMIN_TOKEN chưa được cấu hình" }, 503);
+  }
+  const authHeader = request.headers.get("Authorization") || "";
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  const provided = match ? match[1] : "";
+  if (!timingSafeEqual(provided, secret)) {
+    return jsonResponse({ error: "Sai mật khẩu hoặc chưa đăng nhập" }, 401);
+  }
+  return null;
+}
+
+async function dispatchRender(env) {
+  const token = env.GH_DISPATCH_TOKEN;
+  const repo = env.GITHUB_REPO;
+  const workflow = env.GITHUB_WORKFLOW || "render-dashboard.yml";
+  const ref = env.GITHUB_REF || "main";
+
+  if (!token || !repo) {
+    return {
+      ok: false,
+      status: 0,
+      message: "Thiếu GH_DISPATCH_TOKEN hoặc GITHUB_REPO — không thể kích hoạt GitHub Actions",
+    };
+  }
+
+  const endpoint = `https://api.github.com/repos/${repo}/actions/workflows/${workflow}/dispatches`;
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      "User-Agent": "pokeframe-dashboard-worker",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ ref }),
+  });
+
+  if (res.status === 204) {
+    return {
+      ok: true,
+      status: 204,
+      message: `Dispatched ${repo}/${workflow}@${ref}`,
+    };
+  }
+  const body = await res.text().catch(() => "");
+  return {
+    ok: false,
+    status: res.status,
+    message: `GitHub dispatch failed: HTTP ${res.status} ${body}`.trim(),
+  };
+}
+
+async function handleApi(request, env, url) {
+  const authError = checkAdminAuth(request, env);
+  if (authError) return authError;
+
+  const path = url.pathname;
+  const imageKey = env.R2_OBJECT_KEY || "dashboard.png";
+  const configKey = env.R2_CONFIG_KEY || "config.json";
+
+  if (path === "/api/config" && request.method === "GET") {
+    const obj = await env.BUCKET.get(configKey);
+    let stored = {};
+    if (obj) {
+      try {
+        stored = JSON.parse(await obj.text());
+      } catch {
+        stored = {};
+      }
+    }
+    return jsonResponse({
+      config: mergeConfig(stored),
+      defaults: DEFAULT_CONFIG,
+      saved: Boolean(obj),
+    });
+  }
+
+  if (path === "/api/config" && request.method === "PUT") {
+    const clHeader = request.headers.get("Content-Length");
+    if (clHeader && Number(clHeader) > MAX_CONFIG_BYTES) {
+      return jsonResponse({ error: "Payload vượt quá 64 KB" }, 413);
+    }
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > MAX_CONFIG_BYTES) {
+      return jsonResponse({ error: "Payload vượt quá 64 KB" }, 413);
+    }
+
+    let body;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      return jsonResponse({ error: "JSON không hợp lệ" }, 400);
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return jsonResponse({ error: "Cấu hình phải là JSON object" }, 400);
+    }
+
+    const cfg = mergeConfig(body);
+    await env.BUCKET.put(configKey, JSON.stringify(cfg, null, 2), {
+      httpMetadata: { contentType: "application/json" },
+    });
+    return jsonResponse({ ok: true, config: cfg });
+  }
+
+  if (path === "/api/render" && request.method === "POST") {
+    const result = await dispatchRender(env);
+    return jsonResponse(result, result.ok ? 200 : 502);
+  }
+
+  if (path === "/api/status" && request.method === "GET") {
+    const [imgHead, cfgHead] = await Promise.all([
+      env.BUCKET.head(imageKey),
+      env.BUCKET.head(configKey),
+    ]);
+    return jsonResponse({
+      image: imgHead ? { uploaded: imgHead.uploaded.toISOString(), size: imgHead.size } : null,
+      config: cfgHead ? { uploaded: cfgHead.uploaded.toISOString(), size: cfgHead.size } : null,
+      dispatchConfigured: Boolean(env.GH_DISPATCH_TOKEN && env.GITHUB_REPO),
+    });
+  }
+
+  if (path === "/api/dashboard.png" && request.method === "GET") {
+    const obj = await env.BUCKET.get(imageKey);
+    if (!obj) {
+      return new Response("Dashboard image not generated yet", { status: 404 });
+    }
+    const headers = new Headers();
+    obj.writeHttpMetadata(headers);
+    headers.set("Content-Type", "image/png");
+    headers.set("ETag", obj.httpEtag);
+    headers.set("Cache-Control", "no-store");
+    return new Response(obj.body, { status: 200, headers });
+  }
+
+  return jsonResponse({ error: "Not Found" }, 404);
+}
+
 export default {
   async fetch(request, env) {
+    const url = new URL(request.url);
+
+    if (url.pathname.startsWith("/api/")) {
+      return handleApi(request, env, url);
+    }
+
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("Method Not Allowed", { status: 405 });
     }
 
-    const url = new URL(request.url);
     const expected = env.DASH_TOKEN || "";
     if (expected) {
       const provided = url.searchParams.get("token") || "";
@@ -51,34 +213,15 @@ export default {
    * Gọi GitHub Actions workflow_dispatch đúng phút :28/:58, không bao giờ bị khóa 60 ngày.
    */
   async scheduled(_controller, env) {
-    const token = env.GH_DISPATCH_TOKEN;
-    const repo = env.GITHUB_REPO;
-    const workflow = env.GITHUB_WORKFLOW || "render-dashboard.yml";
-    const ref = env.GITHUB_REF || "main";
-
-    if (!token || !repo) {
+    if (!env.GH_DISPATCH_TOKEN || !env.GITHUB_REPO) {
       console.warn("Missing GH_DISPATCH_TOKEN or GITHUB_REPO — skipping workflow dispatch");
       return;
     }
-
-    const endpoint = `https://api.github.com/repos/${repo}/actions/workflows/${workflow}/dispatches`;
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "pokeframe-dashboard-worker",
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ ref }),
-    });
-
-    if (res.status === 204) {
-      console.log(`Dispatched ${repo}/${workflow}@${ref}`);
+    const res = await dispatchRender(env);
+    if (res.ok) {
+      console.log(res.message);
     } else {
-      const body = await res.text().catch(() => "");
-      console.error(`GitHub dispatch failed: HTTP ${res.status} ${body}`);
+      console.error(res.message);
     }
   },
 };

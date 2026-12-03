@@ -35,9 +35,14 @@ export async function fetchWeatherData({ lat, lon, timezone = "Asia/Ho_Chi_Minh"
     `&timezone=${encodeURIComponent(timezone)}` +
     `&current=us_aqi,european_aqi`;
 
+  const fetchOpts =
+    typeof window === "undefined"
+      ? { headers: { "User-Agent": "PokeFrame-Dashboard/1.0" } }
+      : {};
+
   const [fRes, aRes] = await Promise.all([
-    fetch(forecastUrl, { headers: { "User-Agent": "PokeFrame-Dashboard/1.0" } }),
-    fetch(aqiUrl, { headers: { "User-Agent": "PokeFrame-Dashboard/1.0" } }).catch(() => null),
+    fetch(forecastUrl, fetchOpts),
+    fetch(aqiUrl, fetchOpts).catch(() => null),
   ]);
 
   if (!fRes.ok) {

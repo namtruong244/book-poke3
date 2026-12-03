@@ -47,6 +47,7 @@ Vào repo GitHub → **Settings → Secrets and variables → Actions**:
 | `R2_ACCESS_KEY_ID` | **R2 → Manage R2 API Tokens → Create API Token** (quyền *Object Read & Write*) → **Access Key ID** |
 | `R2_SECRET_ACCESS_KEY` | Cùng màn hình tạo R2 API Token ở trên → **Secret Access Key** |
 | `DASH_TOKEN` *(khuyên dùng)* | Chuỗi mật khẩu tuỳ bạn đặt (vd. `my-secret-123`) để bảo vệ URL ảnh |
+| `ADMIN_TOKEN` *(bắt buộc cho `/admin`)* | Mật khẩu đăng nhập trang chỉnh sửa web `/admin/` (nếu chưa đặt sẽ tạm dùng `DASH_TOKEN`) |
 | `GH_DISPATCH_TOKEN` | GitHub **Fine-grained Personal Access Token** (chỉ chọn repo này, quyền **Actions: Read and write**) để Cloudflare Worker Cron tự kích hoạt `render-dashboard.yml` mỗi 30 phút |
 
 ### B. Tab **Variables** (tuỳ chọn — có sẵn mặc định cho Hà Nội)
@@ -95,6 +96,42 @@ Mở `http://<ip-poke3>:8080` khi máy đang ở chế độ cài đặt:
    - **Gamma:** `1.0`
    - **Dithering:** bỏ tích (hoặc tích nếu muốn dải xám vùng nhiệt độ mịn hơn)
 5. Nhấn **Lưu cài đặt**.
+
+---
+
+## 5. Trang chỉnh sửa giao diện (`/admin`)
+
+Thay vì sửa code hay GitHub Variables thủ công, bạn có thể chỉnh sửa trực tiếp trên trình duyệt:
+
+- **URL:** `https://pokeframe-dashboard.<subdomain>.workers.dev/admin/`
+- **Mật khẩu đăng nhập:** giá trị `ADMIN_TOKEN` trong GitHub Secrets (được đồng bộ lên Worker khi chạy `Deploy Cloudflare Worker (R2)`).
+- **Tính năng:**
+  - Tìm thành phố (Open-Meteo) hoặc nhập toạ độ/múi giờ thủ công.
+  - Chọn ngôn ngữ (`en`/`vi`), đơn vị, 12/24h, xoay khung (`0°`/`90°`/`270°`), bật/tắt giờ cập nhật.
+  - Bật/tắt và đổi thứ tự 4 khối chính (`header`, `hero`, `chart`, `forecast`) và 8 ô thông số.
+  - Đổi tên nhãn chữ, cỡ chữ, bảng màu (hoặc chuyển nhanh sang thang xám) kèm **xem trước trực tiếp** dùng chung mã vẽ SVG với renderer.
+- **Cách lưu & áp dụng:**
+  - Bấm **Lưu** → ghi cấu hình vào `config.json` trên R2; lần chạy định kỳ tiếp theo của GitHub Actions sẽ tự dùng cấu hình này.
+  - Bấm **Lưu & vẽ lại ngay** → lưu `config.json` lên R2 và kích hoạt ngay workflow `Render Weather Dashboard to R2` (chờ ~30–60 giây để ảnh mới xuất hiện).
+- **Thứ tự ưu tiên cấu hình:** Cấu hình lưu trên web (`config.json` trên R2) **ưu tiên cao hơn** `DASH_CONFIG_FILE` và các GitHub Variables (`DASH_PLACE`, `DASH_LAT`, ...).
+
+### Chạy thử Worker & trang `/admin` trên máy tính (local)
+
+Tạo file `dashboard/worker/.dev.vars` (đã được `.gitignore` bỏ qua) với nội dung:
+
+```ini
+ADMIN_TOKEN=test
+```
+
+Sau đó chạy:
+
+```bash
+cd dashboard/worker
+npm install
+npx wrangler dev
+```
+
+Mở `http://localhost:8787/admin/` và đăng nhập bằng `test`.
 
 ---
 

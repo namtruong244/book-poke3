@@ -20,4 +20,7 @@ node_modules/
 .aws-sam/
 .env
 .env.*
+.dev.vars
 dashboard/renderer/preview.svg
+dashboard/worker/public/lib/
+dashboard/worker/public/fonts/

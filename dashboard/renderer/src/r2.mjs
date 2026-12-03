@@ -1,20 +1,15 @@
-import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 
-/**
- * Uploads rendered PNG buffer to Cloudflare R2 via its S3-compatible API.
- */
-export async function uploadToR2(pngBuffer, config = {}) {
+function makeClient(config = {}) {
   const accountId = config.accountId || process.env.R2_ACCOUNT_ID;
   const accessKeyId = config.accessKeyId || process.env.R2_ACCESS_KEY_ID;
   const secretAccessKey = config.secretAccessKey || process.env.R2_SECRET_ACCESS_KEY;
-  const bucket = config.bucket || process.env.R2_BUCKET || "pokeframe-dashboard";
-  const key = config.key || process.env.R2_OBJECT_KEY || "dashboard.png";
 
   if (!accountId || !accessKeyId || !secretAccessKey) {
     throw new Error("Missing R2 credentials (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY)");
   }
 
-  const client = new S3Client({
+  return new S3Client({
     region: "auto",
     endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
     forcePathStyle: true,
@@ -22,6 +17,15 @@ export async function uploadToR2(pngBuffer, config = {}) {
     responseChecksumValidation: "WHEN_REQUIRED",
     credentials: { accessKeyId, secretAccessKey },
   });
+}
+
+/**
+ * Uploads rendered PNG buffer to Cloudflare R2 via its S3-compatible API.
+ */
+export async function uploadToR2(pngBuffer, config = {}) {
+  const bucket = config.bucket || process.env.R2_BUCKET || "pokeframe-dashboard";
+  const key = config.key || process.env.R2_OBJECT_KEY || "dashboard.png";
+  const client = makeClient(config);
 
   await client.send(
     new PutObjectCommand({
@@ -34,4 +38,28 @@ export async function uploadToR2(pngBuffer, config = {}) {
   );
 
   return { bucket, key, bytes: pngBuffer.length };
+}
+
+/**
+ * Downloads and parses a JSON file from Cloudflare R2; returns null if not found.
+ */
+export async function downloadJsonFromR2(key, config = {}) {
+  const bucket = config.bucket || process.env.R2_BUCKET || "pokeframe-dashboard";
+  const client = makeClient(config);
+
+  try {
+    const res = await client.send(
+      new GetObjectCommand({
+        Bucket: bucket,
+        Key: key,
+      })
+    );
+    const text = await res.Body.transformToString();
+    return JSON.parse(text);
+  } catch (err) {
+    if (err?.name === "NoSuchKey" || err?.$metadata?.httpStatusCode === 404) {
+      return null;
+    }
+    throw err;
+  }
 }
