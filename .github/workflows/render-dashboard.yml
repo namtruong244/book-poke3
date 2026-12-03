@@ -55,6 +55,7 @@ jobs:
           DASH_LOCALE: ${{ vars.DASH_LOCALE || 'en' }}
           DASH_24H: ${{ vars.DASH_24H || 'false' }}
           DASH_ROTATE: ${{ vars.DASH_ROTATE || '0' }}
+          WEATHER_PROVIDER: ${{ vars.WEATHER_PROVIDER || 'auto' }}
         run: |
           if [ -z "$R2_ACCOUNT_ID" ] || [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ]; then
             echo "Thiếu CLOUDFLARE_ACCOUNT_ID, R2_ACCESS_KEY_ID hoặc R2_SECRET_ACCESS_KEY trong GitHub Secrets."

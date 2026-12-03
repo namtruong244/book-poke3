@@ -4,6 +4,7 @@ import { SAMPLE_DATA } from "./sample-data.mjs";
 import { buildDashboardSvg } from "./svg.mjs";
 import { renderSvgToPng } from "./render.mjs";
 import { isCacheUsable } from "./weather-source.mjs";
+import { metSymbolToWmo, parseMetNoResponse } from "./weather.mjs";
 
 function assertValidSvg(svg, label) {
   assert.ok(typeof svg === "string" && svg.startsWith("<svg"), `${label}: must start with <svg`);
@@ -118,10 +119,107 @@ for (const [name, partial] of cases) {
   assert.equal(isCacheUsable(null, reqParams, now), false);
 }
 
+// 2c. MET Norway parser tests
+{
+  assert.equal(metSymbolToWmo("clearsky_day"), 0);
+  assert.equal(metSymbolToWmo("partlycloudy_night"), 2);
+  assert.equal(metSymbolToWmo("heavyrainshowers_day"), 65);
+  assert.equal(metSymbolToWmo("rainandthunder"), 95);
+  assert.equal(metSymbolToWmo("lightsnow"), 71);
+  assert.equal(metSymbolToWmo("fog"), 45);
+
+  const baseMs = Date.UTC(2026, 11, 3, 6, 0, 0);
+  const timeseries = [];
+  for (let i = 0; i < 26; i++) {
+    timeseries.push({
+      time: new Date(baseMs + i * 3600 * 1000).toISOString(),
+      data: {
+        instant: {
+          details: {
+            air_temperature: 26 + (i % 5),
+            apparent_air_temperature: 28 + (i % 5),
+            relative_humidity: 75,
+            air_pressure_at_sea_level: 1015,
+            wind_speed: 4.5,
+            ultraviolet_index_clear_sky: 5.2,
+          },
+        },
+        next_1_hours: {
+          summary: { symbol_code: i % 3 === 0 ? "lightrain_day" : "partlycloudy_day" },
+          details: { precipitation_amount: i % 3 === 0 ? 0.6 : 0 },
+        },
+        next_6_hours: {
+          summary: { symbol_code: "partlycloudy_day" },
+          details: { air_temperature_max: 30, air_temperature_min: 22, precipitation_amount: 0.6 },
+        },
+      },
+    });
+  }
+  for (let h = 30; h <= 186; h += 6) {
+    timeseries.push({
+      time: new Date(baseMs + h * 3600 * 1000).toISOString(),
+      data: {
+        instant: {
+          details: {
+            air_temperature: 24 + (h % 4),
+            relative_humidity: 78,
+            air_pressure_at_sea_level: 1014,
+            wind_speed: 3.2,
+          },
+        },
+        next_6_hours: {
+          summary: { symbol_code: h % 12 === 0 ? "fair_day" : "rain_day" },
+          details: { air_temperature_max: 29, air_temperature_min: 21, precipitation_amount: 1.2 },
+        },
+      },
+    });
+  }
+
+  const metFixture = { properties: { timeseries } };
+  const sunFixture = {
+    properties: {
+      sunrise: { time: "2026-12-03T05:59+07:00" },
+      sunset: { time: "2026-12-03T17:13+07:00" },
+    },
+  };
+  const aqiFixture = { current: { us_aqi: 42 } };
+  const now = new Date("2026-12-03T06:15:00Z");
+
+  const metMetric = parseMetNoResponse(metFixture, {
+    timezone: "Asia/Ho_Chi_Minh",
+    units: "metric",
+    aqiJson: aqiFixture,
+    sunJson: sunFixture,
+    now,
+  });
+  assert.equal(metMetric.provider, "met-no");
+  assert.equal(metMetric.hourly.length, 25);
+  assert.equal(metMetric.daily.length, 7);
+  assert.equal(metMetric.current.sunrise, "2026-12-03T05:59");
+  assert.equal(metMetric.current.sunset, "2026-12-03T17:13");
+  assert.equal(metMetric.current.aqi.value, "42");
+  assertValidSvg(buildDashboardSvg(metMetric, DEFAULT_CONFIG), "met-no-metric");
+
+  const metImperial = parseMetNoResponse(metFixture, {
+    timezone: "Asia/Ho_Chi_Minh",
+    units: "imperial",
+    aqiJson: aqiFixture,
+    sunJson: sunFixture,
+    now,
+  });
+  assert.equal(metImperial.units, "imperial");
+  assert.equal(metImperial.current.tempUnit, "°F");
+  assert.equal(metImperial.current.windUnit, "mph");
+  assertValidSvg(
+    buildDashboardSvg(metImperial, mergeConfig({ display: { units: "imperial" } })),
+    "met-no-imperial"
+  );
+}
+
 // 3. Render PNG with resvg-wasm
 {
   const defaultSvg = buildDashboardSvg(SAMPLE_DATA, DEFAULT_CONFIG);
   const png = await renderSvgToPng(defaultSvg);
   assert.ok(Buffer.isBuffer(png) && png.length > 10000, `PNG size too small: ${png?.length}`);
-  console.log(`selftest passed (${cases.length} SVG variants + mergeConfig + isCacheUsable + PNG ${png.length} bytes)`);
+  console.log(`selftest passed (${cases.length} SVG variants + mergeConfig + isCacheUsable + metNo + PNG ${png.length} bytes)`);
 }

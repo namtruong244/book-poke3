@@ -19,7 +19,7 @@ const useR2 = shouldUpload && hasR2Creds;
 const cfg = await loadConfig();
 
 const t0 = Date.now();
-console.log(`Fetching Open-Meteo for ${cfg.location.place} (${cfg.location.lat}, ${cfg.location.lon})...`);
+console.log(`Fetching weather for ${cfg.location.place} (${cfg.location.lat}, ${cfg.location.lon})...`);
 const { data, source } = await getWeather(cfg, { useR2 });
 
 const t1 = Date.now();
@@ -33,7 +33,7 @@ writeFileSync(svgPath, svg, "utf8");
 writeFileSync(pngPath, png);
 
 console.log(
-  `Rendered preview.png (${(png.length / 1024).toFixed(1)} KB) — fetch: ${t1 - t0}ms, render: ${t2 - t1}ms, source: ${source}`
+  `Rendered preview.png (${(png.length / 1024).toFixed(1)} KB) — fetch: ${t1 - t0}ms, render: ${t2 - t1}ms, source: ${source}${data.provider ? ` (${data.provider})` : ""}`
 );
 
 if (shouldUpload) {

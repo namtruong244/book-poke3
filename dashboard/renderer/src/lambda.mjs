@@ -54,6 +54,7 @@ export async function handler(_event) {
       aqi: data.current.aqi.value,
       rotate: cfg.display.rotate,
       source,
+      provider: data.provider || "unknown",
       ...uploaded,
       elapsedMs: ms,
     })
