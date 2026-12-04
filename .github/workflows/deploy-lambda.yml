@@ -110,7 +110,7 @@ jobs:
           DASH_24H: ${{ vars.DASH_24H || 'false' }}
           DASH_ROTATE: ${{ vars.DASH_ROTATE || '0' }}
         run: |
-          sam build
+          ls -lh rust/target/lambda/pokeframe-renderer/bootstrap
           PARAMS=(
             "DashPlace=${DASH_PLACE}"
             "DashLat=${DASH_LAT}"
@@ -131,6 +131,7 @@ jobs:
             "R2SecretAccessKey=${R2_SECRET_ACCESS_KEY}"
           )
           sam deploy \
+            --template-file template.yaml \
             --stack-name "$STACK_NAME" \
             --resolve-s3 \
             --capabilities CAPABILITY_IAM \

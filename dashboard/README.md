@@ -171,6 +171,6 @@ Nếu bạn đã cài `cargo-lambda`, AWS CLI và AWS SAM CLI trên máy tính:
 
 ```bash
 cd dashboard/renderer/rust && cargo lambda build --release --arm64
-cd .. && sam build && sam deploy --guided
+cd .. && sam deploy --template-file template.yaml --guided
 ```
 Sau khi deploy xong, copy output `RenderFunctionUrl` đưa vào secret `LAMBDA_RENDER_URL` của Cloudflare Worker (trên GitHub Actions hoặc qua `npx wrangler secret put LAMBDA_RENDER_URL`).
