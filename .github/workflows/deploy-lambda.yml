@@ -5,7 +5,9 @@ on:
   push:
     branches: [main]
     paths:
-      - "dashboard/renderer/**"
+      - "dashboard/renderer/rust/**"
+      - "dashboard/renderer/fonts/**"
+      - "dashboard/renderer/template.yaml"
       - ".github/workflows/deploy-lambda.yml"
 
 concurrency:
@@ -19,20 +21,24 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
         with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: dashboard/renderer/package-lock.json
+          components: clippy, rustfmt
+          targets: aarch64-unknown-linux-gnu
 
-      - name: Install dependencies
-        working-directory: dashboard/renderer
-        run: npm ci --no-audit --no-fund
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: dashboard/renderer/rust
 
-      - name: Self-test
-        working-directory: dashboard/renderer
-        run: npm run check
+      - name: Format, Clippy, Test & Self-test
+        working-directory: dashboard/renderer/rust
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+          cargo run --release -- --check
 
       - name: Check required secrets
         id: check_secrets
@@ -53,6 +59,21 @@ jobs:
             exit 1
           fi
           echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Python & cargo-lambda
+        if: steps.check_secrets.outputs.skip != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install cargo-lambda
+        if: steps.check_secrets.outputs.skip != 'true'
+        run: pip install --no-cache-dir cargo-lambda
+
+      - name: Build Lambda arm64 bootstrap
+        if: steps.check_secrets.outputs.skip != 'true'
+        working-directory: dashboard/renderer/rust
+        run: cargo lambda build --release --arm64
 
       - name: Configure AWS credentials
         if: steps.check_secrets.outputs.skip != 'true'

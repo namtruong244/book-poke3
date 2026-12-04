@@ -67,18 +67,17 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: pokeframe-weather-renderer
-      Runtime: nodejs22.x
+      Runtime: provided.al2023
       Architectures:
         - arm64
-      CodeUri: .
-      Handler: src/lambda.handler
-      MemorySize: 512
+      CodeUri: rust/target/lambda/pokeframe-renderer
+      Handler: bootstrap
+      MemorySize: 256
       Timeout: 60
       FunctionUrlConfig:
         AuthType: NONE
       Environment:
         Variables:
-          NODE_OPTIONS: "--dns-result-order=ipv4first"
           DASH_PLACE: !Ref DashPlace
           DASH_LAT: !Ref DashLat
           DASH_LON: !Ref DashLon

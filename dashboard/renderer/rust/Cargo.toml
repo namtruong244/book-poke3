@@ -1,0 +1,28 @@
+[package]
+name = "pokeframe-renderer"
+version = "1.0.0"
+edition = "2024"
+description = "Pure-Rust e-ink weather dashboard renderer (Open-Meteo / MET Norway -> SVG -> PNG via native resvg -> Cloudflare R2)"
+
+[[bin]]
+name = "pokeframe-renderer"
+path = "src/main.rs"
+
+[dependencies]
+resvg = { version = "0.50", default-features = false, features = ["text"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "http2"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
+hmac = "0.12"
+sha2 = "0.10"
+hex = "0.4"
+subtle = "2.6"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = 3
+strip = true

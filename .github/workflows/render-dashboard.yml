@@ -17,25 +17,23 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: dashboard/renderer/package-lock.json
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Install dependencies
-        working-directory: dashboard/renderer
-        run: npm ci --no-audit --no-fund
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: dashboard/renderer/rust
 
       - name: Self-test
-        working-directory: dashboard/renderer
-        run: npm run check
+        working-directory: dashboard/renderer/rust
+        run: |
+          cargo test
+          cargo run --release -- --check
 
       - name: Render PNG & upload to Cloudflare R2
-        working-directory: dashboard/renderer
+        working-directory: dashboard/renderer/rust
         env:
-          NODE_OPTIONS: --dns-result-order=ipv4first
           R2_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -60,4 +58,4 @@ jobs:
             fi
             exit 1
           fi
-          npm run upload
+          cargo run --release -- --upload

@@ -3,3 +3,4 @@ node_modules/
 .wrangler/
 .env
 preview.svg
+renderer/rust/target/

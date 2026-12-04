@@ -4,8 +4,8 @@ Kiến trúc chạy trên **AWS Free Tier** (Lambda `arm64` ở `ap-southeast-1`
 
 ```
 EventBridge Scheduler (phút :28, :58 — 05:28–22:58 giờ VN)
-  ──► AWS Lambda (ap-southeast-1): Open-Meteo (dự phòng MET Norway + R2 cache) + @resvg/resvg-wasm
-        └──► Upload dashboard.png (1448×1072, ~140 KB) ──► Cloudflare R2 (Free, $0 egress)
+  ──► AWS Lambda (`provided.al2023` arm64, binary Rust thuần): Open-Meteo (dự phòng MET Norway + R2 cache) + `resvg` native
+        └──► Upload dashboard.png (1448×1072, ~118 KB) ──► Cloudflare R2 (Free, $0 egress)
                                                               ▲
 BOOX Poke 3 (Get URL) ──► Cloudflare Worker Free (<1 ms CPU, kiểm tra ?token=)
 Trang /admin ("Lưu & vẽ lại ngay") ──► Worker ──► POST Lambda Function URL (Bearer LAMBDA_RENDER_TOKEN)
@@ -21,17 +21,23 @@ Trang /admin ("Lưu & vẽ lại ngay") ──► Worker ──► POST Lambda F
 
 ## 1. Xem trước ảnh ngay trên máy tính
 
+Renderer chính là binary Rust thuần (`dashboard/renderer/rust`, nhúng sẵn font Inter và `resvg` native):
+
 ```bash
-cd dashboard/renderer
-npm install
-npm run preview
+cd dashboard/renderer/rust
+cargo run --release -- --check     # chạy self-test offline
+cargo run --release                # lấy thời tiết live -> xuất dashboard/renderer/preview.png
+cargo run --release -- --sample    # thử nhanh offline bằng SAMPLE_DATA
+cargo run --release -- --bench     # đo tốc độ dựng SVG + PNG bằng resvg native
 # Mở dashboard/renderer/preview.png để xem kết quả
 ```
 
 Tuỳ chỉnh nhanh khi thử local:
 ```bash
-DASH_PLACE="Đà Nẵng, Việt Nam" DASH_LAT=16.0544 DASH_LON=108.2022 DASH_LOCALE=vi npm run preview
+DASH_PLACE="Đà Nẵng, Việt Nam" DASH_LAT=16.0544 DASH_LON=108.2022 DASH_LOCALE=vi cargo run --release
 ```
+
+*(Các module `dashboard/renderer/src/*.mjs` vẫn được giữ để phục vụ xem trước SVG trực tiếp trên trang `/admin/` của Cloudflare Worker.)*
 
 ---
 
@@ -161,10 +167,10 @@ Mở `http://localhost:8787/admin/` và đăng nhập bằng `test`.
 
 ## Deploy thủ công AWS Lambda từ máy tính (tuỳ chọn)
 
-Nếu bạn đã cài AWS CLI và AWS SAM CLI trên máy tính:
+Nếu bạn đã cài `cargo-lambda`, AWS CLI và AWS SAM CLI trên máy tính:
 
 ```bash
-cd dashboard/renderer
-sam build && sam deploy --guided
+cd dashboard/renderer/rust && cargo lambda build --release --arm64
+cd .. && sam build && sam deploy --guided
 ```
 Sau khi deploy xong, copy output `RenderFunctionUrl` đưa vào secret `LAMBDA_RENDER_URL` của Cloudflare Worker (trên GitHub Actions hoặc qua `npx wrangler secret put LAMBDA_RENDER_URL`).
